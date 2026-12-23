@@ -38,6 +38,7 @@ import (
 	"github.com/rgolangh/agent-mission-control/internal/codex"
 	"github.com/rgolangh/agent-mission-control/internal/daemon"
 	"github.com/rgolangh/agent-mission-control/internal/discovery"
+	"github.com/rgolangh/agent-mission-control/internal/omp"
 	"github.com/rgolangh/agent-mission-control/internal/opencode"
 	"github.com/rgolangh/agent-mission-control/internal/paths"
 	"github.com/rgolangh/agent-mission-control/internal/procs"
@@ -47,6 +48,7 @@ const (
 	defaultListen   = "127.0.0.1:4200"
 	staleness       = 45 * time.Second
 	claudeIdleAfter = 24 * time.Hour
+	ompIdleAfter    = 24 * time.Hour
 )
 
 // commands maps every CLI name, aliases included, to its handler.
@@ -393,6 +395,9 @@ func serve(args []string) error {
 	mux := http.NewServeMux()
 	mux.Handle("/", daemon.Handler(store))
 	mux.Handle("POST /hooks/claude-code", daemon.Guard(claudeHooks(ctx, store, cc, logf, *logText)))
+	// omp: push-based, through the amc extension posting to /hooks/omp.
+	oc := omp.New()
+	mux.Handle("POST /hooks/omp", daemon.Guard(ompHooks(ctx, store, oc, logf, *logText)))
 	go func() {
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
@@ -418,6 +423,37 @@ func serve(args []string) error {
 				for _, id := range store.PruneIdle(claudecode.Name, now, claudeIdleAfter) {
 					cc.Forget(strings.TrimPrefix(id, claudecode.Name+":"))
 					logf("%s expired completed workflow after %s idle", id, claudeIdleAfter)
+				}
+			}
+		}
+	}()
+
+	// omp sessions die with their process; a killed omp sends no
+	// session_end, so the sweep is how the daemon notices.
+	go func() {
+		tick := time.NewTicker(10 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				for id, alive := range oc.Alive() {
+					if alive {
+						continue
+					}
+					oc.Forget(id)
+					ev := adapter.SourceEvent{Adapter: omp.Name, SourceID: id, Gone: true, Status: adapter.StatusDone, Timestamp: time.Now()}
+					if store.Apply(ev) {
+						logf("%s:%s gone — omp process exited", omp.Name, id)
+					}
+				}
+				for _, id := range oc.ExpireIdle(now, ompIdleAfter) {
+					logf("%s:%s expired adapter state after %s idle", omp.Name, id, ompIdleAfter)
+				}
+				for _, id := range store.PruneIdle(omp.Name, now, ompIdleAfter) {
+					oc.Forget(strings.TrimPrefix(id, omp.Name+":"))
+					logf("%s expired completed workflow after %s idle", id, ompIdleAfter)
 				}
 			}
 		}
