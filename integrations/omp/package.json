@@ -1,0 +1,10 @@
+{
+	"name": "agent-mission-control",
+	"version": "0.1.0",
+	"description": "Reports omp session events to the agent-mission-control daemon (amc)",
+	"type": "module",
+	"keywords": ["pi-package"],
+	"pi": {
+		"extensions": ["./amc.mjs"]
+	}
+}
