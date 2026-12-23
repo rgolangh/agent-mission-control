@@ -16,8 +16,16 @@ extension AppModel {
 			let terminal = workflow.terminal
 		else { return false }
 		beginAction(workflow.id)
-		let ok = ItermText.send(sessionID: terminal.target, text: text)
-		endAction(workflow.id, ok ? nil : "iTerm2 did not take it (not running? tab closed?)")
+		let id = workflow.id
+		let sessionID = terminal.target
+		// osascript waitUntilExit would park the main thread the same way the
+		// daemon transport does, so it runs beside it.
+		DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+			let ok = ItermText.send(sessionID: sessionID, text: text)
+			DispatchQueue.main.async {
+				self?.endAction(id, ok ? nil : "iTerm2 did not take it (not running? tab closed?)")
+			}
+		}
 		return true
 	}
 }

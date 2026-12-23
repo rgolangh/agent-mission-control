@@ -20,12 +20,12 @@ struct MenuPanel: View {
 		VStack(alignment: .leading, spacing: 8) {
 			header
 			Divider()
-			list.frame(maxHeight: 520)
+			list.frame(minHeight: 360, maxHeight: 640)
 			Divider()
 			footer
 		}
 		.padding(12)
-		.frame(width: 380)
+		.frame(width: 500)
 	}
 
 	// MARK: - Header
@@ -118,6 +118,13 @@ struct MenuPanel: View {
 					ForEach(model.visible) { workflow in
 						WorkflowCard(model: model, workflow: workflow, now: model.now)
 					}
+				// The list reserves space so the panel keeps a stable
+				// height; empty slots make the reserve read as capacity
+				// for more agents, not as a failed load. Two slots mark
+				// the reserve without turning it into a void.
+				if model.visible.count < 2 {
+					GhostCards(count: 2 - model.visible.count)
+				}
 				}
 			}
 		}
@@ -130,63 +137,110 @@ struct MenuPanel: View {
 
 	// MARK: - Footer
 
+	/// footer is one toolbar row: the count on the left, a gear menu on the
+	/// right holding the toggles and their status notes. One line for notes
+	/// keeps the footer from eating the list.
 	private var footer: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			if let note = model.notificationNote {
-				HStack(spacing: 6) {
-					Text(note)
-						.font(.caption2)
-						.foregroundStyle(.secondary)
-					Spacer(minLength: 4)
-					if model.notificationsNeedSettings {
-						Button("Open Settings") { model.openNotificationSettings() }
-							.font(.caption2)
-							.buttonStyle(.borderless)
-					}
-				}
-			}
-			if let note = model.loginNote {
-				HStack(spacing: 6) {
-					Text(note)
-						.font(.caption2)
-						.foregroundStyle(model.loginError == nil ? Color.secondary : Color.red)
-						.fixedSize(horizontal: false, vertical: true)
-					Spacer(minLength: 4)
-					if model.loginNeedsApproval {
-						Button("Open Login Items") { model.openLoginItemSettings() }
-							.font(.caption2)
-							.buttonStyle(.borderless)
-					}
-				}
-			}
-			HStack(spacing: 6) {
-				Text("\(model.workflows.count) workflows")
+		HStack(spacing: 6) {
+			Text("\(model.workflows.count) workflows")
+				.font(.caption2)
+				.foregroundStyle(.secondary)
+			if let note = footerNote {
+				Text(note)
 					.font(.caption2)
-					.foregroundStyle(.secondary)
-				Spacer()
+					.lineLimit(2)
+					.foregroundStyle(footerNoteIsError ? Color.red : Color.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+			Spacer(minLength: 4)
+			Menu {
 				Toggle(
 					"Notifications",
 					isOn: Binding(
 						get: { model.notificationsOn }, set: { model.setNotifications($0) })
 				)
-				.toggleStyle(.switch)
-				.controlSize(.mini)
-				.font(.caption2)
 				.help(model.notificationsHint)
 				Toggle(
 					"Launch at login",
 					isOn: Binding(
 						get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) })
 				)
-				.toggleStyle(.switch)
-				.controlSize(.mini)
-				.font(.caption2)
 				.disabled(!model.canRegisterLoginItem)
 				.help(model.canRegisterLoginItem ? "Start Agent Mission Control at login" : (model.loginHint ?? ""))
+				Divider()
+				if model.notificationsNeedSettings {
+					Button("Open Notification Settings…") { model.openNotificationSettings() }
+				}
+				if model.loginNeedsApproval {
+					Button("Open Login Items…") { model.openLoginItemSettings() }
+				}
+				Divider()
 				Button("Quit") { NSApp.terminate(nil) }
-					.font(.caption)
-					.buttonStyle(.borderless)
+			} label: {
+				Image(systemName: "gearshape")
 			}
+			.menuStyle(.borderlessButton)
+			.menuIndicator(.hidden)
+			.fixedSize()
+		}
+	}
+
+	/// footerNote is the one status line the footer shows: a login problem
+	/// first (it blocks a feature), then a notification problem.
+	private var footerNote: String? {
+		model.loginNote ?? model.notificationNote
+	}
+
+	private var footerNoteIsError: Bool { model.loginError != nil }
+}
+
+/// GhostCards are placeholder rows that make the list's reserved space read
+/// as capacity for more agents — a dashed slot outline plus a label, the
+/// pattern for "empty slot", never the skeleton bars of a loading state.
+/// Tertiary throughout so they never compete with real cards; no interaction.
+private struct GhostCards: View {
+	let count: Int
+
+	var body: some View {
+		ForEach(0..<count, id: \.self) { _ in
+			HStack(spacing: 8) {
+				Text("— empty slot —")
+					.font(.caption)
+					.foregroundStyle(.tertiary)
+				Spacer()
+			}
+			.padding(.vertical, 10)
+			.padding(.horizontal, 10)
+			.background(
+				RoundedRectangle(cornerRadius: 8)
+					.strokeBorder(
+						Color.gray.opacity(0.18),
+						style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+			.accessibilityHidden(true)
+		}
+	}
+}
+
+/// GhostSnapshotCards is the rendering-only twin of GhostCards for
+/// --render-panel: dashed slot outlines with the same label.
+private struct GhostSnapshotCards: View {
+	let count: Int
+
+	var body: some View {
+		ForEach(0..<count, id: \.self) { _ in
+			HStack(spacing: 8) {
+				Text("— empty slot —")
+					.font(.caption)
+					.foregroundStyle(Color.gray.opacity(0.45))
+				Spacer()
+			}
+			.padding(.vertical, 10)
+			.padding(.horizontal, 10)
+			.background(
+				RoundedRectangle(cornerRadius: 8)
+					.strokeBorder(
+						Color.gray.opacity(0.18),
+						style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
 		}
 	}
 }
@@ -224,10 +278,14 @@ struct PanelSnapshot: View {
 				ForEach(model.workflows) { workflow in
 					SnapshotCard(workflow: workflow, home: model.environment.home)
 				}
+			if model.workflows.count < 2 {
+				GhostSnapshotCards(count: 2 - model.workflows.count)
 			}
+			}
+			.frame(minHeight: 360, alignment: .top)
 		}
 		.padding(12)
-		.frame(width: 380, alignment: .leading)
+		.frame(width: 500, alignment: .leading)
 		.background(Color(nsColor: .windowBackgroundColor))
 	}
 }
