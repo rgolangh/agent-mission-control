@@ -322,6 +322,12 @@ checksums (and ideally Sigstore signatures) for release binaries; pin GitHub
 Actions by SHA; keep the third-party Go surface small (current state:
 `coder/websocket` and, for macOS process introspection, `golang.org/x/sys`).
 
+The macOS menu-bar app widens this by one artifact: a Swift bundle built on the
+release runner and shipped in the tarball. It cannot be Developer ID signed or
+notarised here, so it is only ad-hoc signed; it travels with the same release
+and the same `SHA256SUMS` as the binary, and `amc install` copies it byte for
+byte (modes included) rather than fetching anything.
+
 **L6. Sensitive text at rest in the journal.** *Design.*
 The daemon logs titles, messages and questions to journald (persistent on
 most distros). They may quote secrets an agent printed. *Fix:* log IDs and
@@ -343,6 +349,15 @@ availability risk, not a security one: it fails closed (no bridge).
 - **Same-user service:** on Linux the daemon is a systemd *user* unit; on macOS
   a launchd LaunchAgent in `~/Library/LaunchAgents` loaded into the `gui/<uid>`
   domain. Either way it runs as you, with no root and no system-wide install.
+- **Menu-bar app (macOS):** a SwiftUI client in `~/Applications`, installed by
+  `amc install` from the bundle in the release tarball. It is a client only:
+  the same loopback routes, the same Bearer token and the same input validation
+  as the other UIs, no new surface. It starts at login through a per-app
+  `SMAppService` login item, which the user can switch off in the app or in
+  System Settings, and only accepts registration from `~/Applications` or
+  `/Applications`. It is ad-hoc signed, which pins the bundle for macOS (the
+  login item's identity) but says nothing about who built it: integrity comes
+  from the tarball it arrived in and the release's SHA-256, like the binary.
 - **Input validation:** an answer must be one of the ask's options unless the
   question allows free text. Input to stale (unreachable) workflows is
   refused. `send` is refused while an ask is pending.

@@ -4,7 +4,8 @@
 |---|---|
 | `install-share.sh` | Installs the per-user integrations under `/usr/share/agent-mission-control/` (used by `dist.sh`, the source PKGBUILD and the spec). A test keeps it identical to what the binary embeds |
 | `version.sh` | Sets/checks the version in the files that carry it outside the binary: `ui/omarchy/manifest.json`, `ui/gnome/metadata.json`, `rpm/agent-mission-control.spec` |
-| `dist.sh` | Builds the release assets into `dist/` (also what CI runs), including the darwin binaries and tarballs cross-built from Linux |
+| `dist.sh` | Builds the Linux release assets into `dist/` (also what CI runs) |
+| `dist-darwin.sh` | Builds the macOS assets into `dist/` on a macOS runner: the bare darwin binaries and the tarballs carrying `Agent Mission Control.app`. Needs swiftc, codesign and bsdtar, so it cannot run in the Linux build job |
 | `systemd/agent-mission-control.service` | The packaged user unit (`/usr/bin/amc serve -discover`). A test keeps it identical to the one `amc install` writes |
 | `launchd/io.github.rgolangh.agent-mission-control.plist` | The portable LaunchAgent shipped in the darwin tarball for a manual `launchctl bootstrap`. `amc install` writes its own (absolute paths) and is the supported route |
 | `arch/agent-mission-control-bin/` | AUR package repackaging the release tarballs (x86_64, aarch64) |
@@ -67,17 +68,21 @@ itself, it only checks that the files match the tag.
 `.github/workflows/release.yml` then:
 
 1. **build**: fails unless `version.sh check` matches the tag; tests; `dist.sh`.
-2. **arch**: in `archlinux:base-devel`, `arch/update.sh` + `arch/build.sh`
+2. **macos**: on `macos-latest`, `dist-darwin.sh` with the build job's version:
+   the bare darwin binaries and the tarballs that carry
+   `Agent Mission Control.app` (the app is built with `swiftc`/`codesign`,
+   so it cannot be cross-built here).
+3. **arch**: in `archlinux:base-devel`, `arch/update.sh` + `arch/build.sh`
    (makepkg, x86_64 and aarch64), and packs the updated AUR files.
-3. **rpm**: in `fedora:$FEDORA` on an x86_64 and an arm64 runner, `rpmbuild -ba`
+4. **rpm**: in `fedora:$FEDORA` on an x86_64 and an arm64 runner, `rpmbuild -ba`
    from the source tarball (rpmlint output in the log, not fatal).
-4. **release**: one GitHub release with everything and a fresh `SHA256SUMS`.
-5. **omarchy-plugin**: mirrors `ui/omarchy` to the plugin repository (see below).
+5. **release**: one GitHub release with everything and a fresh `SHA256SUMS`.
+6. **omarchy-plugin**: mirrors `ui/omarchy` to the plugin repository (see below).
 
-Pull requests touching `packaging/`, `.copr/`, `release.yml` or `go.mod`
-(and manual runs) run build, arch and rpm at the version in the files, so
-packaging breakage shows up before a tag. Only tags run release and
-omarchy-plugin.
+Pull requests touching `packaging/`, `ui/macos/`, `.copr/`, `release.yml` or
+`go.mod` (and manual runs) run build, macos, arch and rpm at the version in
+the files, so packaging breakage shows up before a tag. Only tags run release
+and omarchy-plugin.
 
 Release assets (`X.Y.Z` = tag without `v`):
 
@@ -85,6 +90,8 @@ Release assets (`X.Y.Z` = tag without `v`):
 |---|---|
 | `amc-linux-{amd64,arm64}` | Bare static binaries (README's curl install; unversioned so `latest/download/` works) |
 | `amc-X.Y.Z-linux-{amd64,arm64}.tar.gz` | Binary, unit, GNOME extension, `share/agent-mission-control/`, LICENSE, docs: what `-bin` repackages |
+| `amc-darwin-{amd64,arm64}` | Bare darwin binaries (unversioned, same curl route); no app bundle, so `amc install` installs no menu-bar app |
+| `amc-X.Y.Z-darwin-{amd64,arm64}.tar.gz` | `amc`, `Agent Mission Control.app` (universal, ad-hoc signed), the portable launchd plist, LICENSE and docs |
 | `agent-mission-control-X.Y.Z.tar.gz` | Source (`git archive` of the tag): the source PKGBUILD's and the spec's `Source0` |
 | `agent-mission-control-bin-X.Y.Z-1-{x86_64,aarch64}.pkg.tar.zst` | Arch packages |
 | `agent-mission-control-X.Y.Z-1.fcNN.{x86_64,aarch64}.rpm`, `gnome-shell-extension-agent-mission-control-X.Y.Z-1.fcNN.noarch.rpm`, `.src.rpm` | Fedora packages |

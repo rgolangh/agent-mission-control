@@ -6,6 +6,10 @@
 *.test
 *.out
 
+# macOS menu-bar app build output and the staged .app `make install` copies
+/ui/macos/build/
+/Agent Mission Control.app/
+
 # Editor and OS noise
 .idea/
 .vscode/

@@ -18,6 +18,11 @@ func Uninstall(e Env, opt Options) error {
 		fmt.Fprintln(e.Out, "nothing installed by amc install")
 		return nil
 	}
+	// What the files about to go are still being used by (the macOS app's
+	// login item), said before anything is removed.
+	if note := menubarUninstallNote(e, m); note != "" {
+		fmt.Fprintf(e.Out, "  note: %s\n", note)
+	}
 	// Only touch the service if install put it there (or enabled the
 	// packaged one): an uninstall of, say, just the GNOME extension must not
 	// stop a daemon set up some other way.

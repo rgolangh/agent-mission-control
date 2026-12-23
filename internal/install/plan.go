@@ -107,6 +107,14 @@ func Plan(e Env) ([]Component, error) {
 	gn.Notes = []string{"On Wayland, GNOME Shell loads new extensions after you log out and back in."}
 	comps = append(comps, gn)
 
+	mb, found, err := menubarComponent(e)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		comps = append(comps, mb)
+	}
+
 	return comps, nil
 }
 

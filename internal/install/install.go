@@ -1,7 +1,8 @@
 // Package install puts agent-mission-control and its integrations in place for one
 // user: the binary, a user service (systemd on Linux, a launchd LaunchAgent on
 // macOS), the OpenCode bridge plugin, the Claude Code hooks plugin, and the
-// desktop UI it detects (omarchy-shell widget, GNOME Shell extension).
+// desktop UI it detects (omarchy-shell widget, GNOME Shell extension, the
+// macOS menu-bar app).
 // Everything comes from the files embedded in the binary, so the integrations
 // always match the installed version.
 //

@@ -79,8 +79,9 @@ func serviceStopCmd() []string {
 func serviceReloadCmd() []string { return nil }
 
 // extraStopDirs are macOS's home-directory directories, which uninstall
-// never removes.
-func extraStopDirs() []string { return []string{"Library", "Library/LaunchAgents"} }
+// never removes. Applications is the user's own: the app bundle inside it
+// goes, the directory stays.
+func extraStopDirs() []string { return []string{"Library", "Library/LaunchAgents", "Applications"} }
 
 // packagedWhy is unused: there is no macOS package.
 func (e Env) packagedWhy() string { return "" }
