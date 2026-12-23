@@ -1,5 +1,6 @@
-// Package procs walks the Linux process tree via /proc. Elsewhere every
-// function returns zero values.
+//go:build linux
+
+// Package procs walks the process tree. On Linux it reads /proc.
 package procs
 
 import (
@@ -47,6 +48,19 @@ func Name(pid int) string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// Exe returns the absolute path the process was started from, or "": the
+// target of /proc/<pid>/exe, which the kernel resolves through symlinks.
+func Exe(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	p, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return ""
+	}
+	return p
 }
 
 // Alive reports whether a process with this pid exists.

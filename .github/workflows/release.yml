@@ -3,6 +3,10 @@ name: release
 # Tag vX.Y.Z (after `packaging/version.sh set X.Y.Z` is committed) to publish:
 # binaries, tarballs, source, the GNOME extension zip, Arch packages, RPMs,
 # the updated AUR files and SHA256SUMS. See packaging/README.md.
+#
+# The macOS assets are darwin cross-builds from this Linux runner (dist.sh):
+# amc-darwin-{amd64,arm64} and their tarballs, published with dist/*. The darwin
+# tests run in ci.yml's macos job, not here.
 
 # Pull requests that touch packaging (and manual runs) build and test every
 # package the same way, at the version in the files, but publish nothing:

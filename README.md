@@ -100,9 +100,14 @@ terminal.
 
 ## Requirements
 
-- Linux (discovery and liveness read `/proc`)
+- Linux (systemd user service) or macOS 13+ (launchd LaunchAgent)
 - Go 1.27+ to build
 - OpenCode, Claude Code, and/or Codex
+
+Discovery on Linux reads `/proc`; on macOS it uses `netstat -anv -p tcp` and
+`ps`, and only maps sockets of your own processes (same guarantee as
+unreadable `/proc/<pid>/fd`). The Omarchy widget and GNOME extension are
+Linux-only; on macOS use the CLI and MCP.
 
 ## Install
 
@@ -159,9 +164,53 @@ amc doctor
 Or from source: `CGO_ENABLED=0 GOBIN=~/.local/bin go install -trimpath github.com/rgolangh/agent-mission-control/cmd/amc@latest`,
 then `amc install`.
 
+### On macOS
+
+There is no package; use the release binary or `go install`:
+
+```bash
+# Apple Silicon: amc-darwin-arm64; Intel: amc-darwin-amd64
+curl -LO https://github.com/rgolangh/agent-mission-control/releases/latest/download/amc-darwin-arm64
+curl -LO https://github.com/rgolangh/agent-mission-control/releases/latest/download/SHA256SUMS
+shasum -a 256 --check --ignore-missing SHA256SUMS
+chmod +x amc-darwin-arm64
+./amc-darwin-arm64 install --dry-run
+./amc-darwin-arm64 install
+amc doctor
+```
+
+Things that differ from Linux:
+
+- `~/.local/bin` is **not** on the default zsh `PATH`. Add it before hooks can
+  run `amc`: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`.
+- A binary downloaded through a browser is quarantined by Gatekeeper; either
+  use `curl` (as above) or run `xattr -d com.apple.quarantine amc-darwin-arm64`.
+  The arm64 release binary carries the Go linker's ad-hoc signature, which is
+  all Apple silicon needs in order to execute it; the amd64 one is unsigned.
+  Neither is Developer ID signed or notarised, so drop the quarantine
+  attribute in either case.
+- `amc install` writes `~/.local/bin/amc`, the LaunchAgent
+  `~/Library/LaunchAgents/io.github.rgolangh.agent-mission-control.plist`
+  (which starts the daemon at login and restarts it if it fails) and logs to
+  `~/Library/Logs/agent-mission-control.log`.
+- There is no `XDG_RUNTIME_DIR` on macOS, so runtime files live in
+  `~/Library/Caches/agent-mission-control/run`. If you do set
+  `XDG_RUNTIME_DIR`, the LaunchAgent reads it from the plist: re-run
+  `amc install` after changing it. A socket path over 103 bytes cannot bind;
+  `amc doctor` points this out.
+- Restart the daemon with
+  `launchctl kickstart -k gui/$(id -u)/io.github.rgolangh.agent-mission-control`,
+  and read the log with `tail -f ~/Library/Logs/agent-mission-control.log`.
+- The agent appears in System Settings → General → Login Items, where it can be
+  disabled. Re-enable it there and run `amc install` again.
+- The tarball also contains a portable plist if you prefer
+  `launchctl bootstrap gui/$(id -u) …` over `amc install`; `amc install` is the
+  supported route.
+
 `install` puts in place, for your user only:
 - the binary, in `~/.local/bin` (not with a package: that one is in `/usr/bin`);
-- a systemd user service, which it starts (with a package: enables the packaged one);
+- a systemd user service, which it starts (with a package: enables the packaged
+  one), or a launchd LaunchAgent on macOS;
 - the OpenCode bridge plugin, if OpenCode is installed;
 - the Claude Code hooks plugin, if Claude Code is installed
   (with a package, these two and the Omarchy widget are links to the package's files);
@@ -209,7 +258,11 @@ analysis is in [docs/threat-model.md](docs/threat-model.md).
 ## Status
 
 Early and moving fast; interfaces may change. Tested against OpenCode 1.18
-and 2.2 and Claude Code 2.1 on Linux. Planned: more adapters
+and 2.2 and Claude Code 2.1 on Linux. macOS: the full suite (including the
+darwin `netstat`/`ps` discovery test and the launchd installer tests) runs on
+macOS in CI; OpenCode/Codex integration is covered by the fake-server
+integration tests, not by a live agent session yet; the launchd lifecycle has
+not been exercised by a real install on a machine. Planned: more adapters
 (GitHub PRs, Jira) linked to the sessions that produced them, and a shared
 web view.
 

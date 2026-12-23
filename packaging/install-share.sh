@@ -15,8 +15,18 @@ set -eu
 cd "$(dirname "$0")/.."
 dest=${1:?usage: install-share.sh DEST}
 
-install -Dm644 integrations/opencode/agent-mission-control-bridge.js "$dest/opencode/agent-mission-control-bridge.js"
+# BSD install (macOS) has neither -D nor -t, and the test in embed_test.go
+# runs this script on both, so create the directory and copy by hand.
+put() {
+	mkdir -p "$(dirname "$2")"
+	cp "$1" "$2"
+	chmod 644 "$2"
+}
+
+put integrations/opencode/agent-mission-control-bridge.js "$dest/opencode/agent-mission-control-bridge.js"
 (cd integrations/claude-code && find . -type f) | while read -r f; do
-	install -Dm644 "integrations/claude-code/$f" "$dest/claude-code/$f"
+	put "integrations/claude-code/$f" "$dest/claude-code/$f"
 done
-install -Dm644 -t "$dest/omarchy" ui/omarchy/manifest.json ui/omarchy/Widget.qml ui/omarchy/Api.qml ui/omarchy/README.md
+for f in ui/omarchy/manifest.json ui/omarchy/Widget.qml ui/omarchy/Api.qml ui/omarchy/README.md; do
+	put "$f" "$dest/omarchy/${f##*/}"
+done

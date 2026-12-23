@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/rgolangh/agent-mission-control/internal/claudecode"
@@ -50,11 +52,8 @@ func hook(args []string) error {
 	// The hook runs as a child (often via a shell) of the claude process.
 	// Its PID lets the daemon notice a session that died without a
 	// SessionEnd, and find the terminal window it runs in.
-	for _, p := range procs.Ancestors(os.Getppid()) {
-		if procs.Name(p) == "claude" {
-			payload["mc_agent_pid"] = p
-			break
-		}
+	if p := findClaude(procs.Ancestors(os.Getppid()), procs.Name, procs.Exe); p != 0 {
+		payload["mc_agent_pid"] = p
 	}
 	// The hook runs in the agent's terminal, which tells it (fresh, on every
 	// event) how to bring the agent's tab forward.
@@ -77,4 +76,30 @@ func hook(args []string) error {
 	defer cancel()
 	_ = daemon.Call(ctx, http.MethodPost, *addr, "/hooks/claude-code", payload, nil)
 	return nil
+}
+
+// findClaude returns the first pid in pids that is Claude Code, or 0. The
+// install decides the name: an npm install is claude on Linux and claude.exe
+// on macOS (the kernel names the process after the resolved executable), and
+// the native installer's executable is named after its version, so there the
+// path is the only signal.
+func findClaude(pids []int, name, exe func(int) string) int {
+	for _, p := range pids {
+		if n := name(p); n == "claude" || n == "claude.exe" {
+			return p
+		}
+		if isClaudeExe(exe(p)) {
+			return p
+		}
+	}
+	return 0
+}
+
+func isClaudeExe(path string) bool {
+	switch filepath.Base(path) {
+	case "claude", "claude.exe":
+		return true
+	}
+	// ~/.local/share/claude/versions/<X.Y.Z>: the native installer.
+	return strings.Contains(path, "/claude/versions/")
 }

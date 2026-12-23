@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,20 @@ import (
 	"github.com/rgolangh/agent-mission-control/internal/adapter"
 	"github.com/rgolangh/agent-mission-control/internal/daemon"
 )
+
+// socketDir returns a directory short enough to hold a unix socket: macOS's
+// $TMPDIR (/var/folders/<...>/T/TestName<...>/001) is longer than the
+// 103-byte sun_path once a file name is appended, and bind fails with
+// "invalid argument". /tmp is short on both Linux and macOS.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "amc-codex-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
 
 func event(t *testing.T, c *Client, raw string) {
 	t.Helper()
@@ -67,7 +82,7 @@ func TestFileApprovalRequiresObservedDiff(t *testing.T) {
 }
 
 func TestReconnectReplaysAndExternalAnswerClearsApproval(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.sock")
+	path := filepath.Join(socketDir(t), "app.sock")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +241,7 @@ type fakeServer struct {
 
 func startFake(t *testing.T, ctx context.Context, status string) *fakeServer {
 	t.Helper()
-	f := &fakeServer{path: filepath.Join(t.TempDir(), "app.sock"), calls: make(chan string, 64)}
+	f := &fakeServer{path: filepath.Join(socketDir(t), "app.sock"), calls: make(chan string, 64)}
 	f.status.Store(status)
 	f.loaded.Store(true)
 	l, err := net.Listen("unix", f.path)

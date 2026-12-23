@@ -64,6 +64,9 @@ func (f *fakeProc) dropAll() {
 func (f *fakeProc) scanner() *Scanner {
 	s := New()
 	s.ProcRoot = f.root
+	// Read the fake tree through the /proc enumerator on every OS, so these
+	// tests exercise the real mapping logic on macOS too.
+	s.enumerate = enumerateProcfs
 	return s
 }
 
@@ -342,6 +345,55 @@ func TestTrackerDebouncesRemovalAndDetectsRestart(t *testing.T) {
 	}
 	if got := kinds(tr.update([]Endpoint{a2})); got != "removed:1" {
 		t.Errorf("restart remove = %q", got)
+	}
+}
+
+// TestScanUsesInjectedEnumerator proves Scan itself has no process-table
+// knowledge: with the seam set, an unusable ProcRoot still yields endpoints,
+// and the enumerator receives the scanner's root and Match.
+func TestScanUsesInjectedEnumerator(t *testing.T) {
+	srv := httptest.NewServer(healthy("1.18.30"))
+	defer srv.Close()
+
+	s := New()
+	s.ProcRoot = filepath.Join(t.TempDir(), "missing")
+	called := false
+	s.enumerate = func(procRoot string, match func(ProcInfo) bool) []candidate {
+		called = true
+		if procRoot != s.ProcRoot {
+			t.Errorf("enumerator root = %q, want %q", procRoot, s.ProcRoot)
+		}
+		if !match(ProcInfo{Comm: "opencode"}) {
+			t.Error("enumerator did not receive the scanner's Match")
+		}
+		return []candidate{{pid: 4242, url: fmt.Sprintf("http://127.0.0.1:%d", portOf(t, srv))}}
+	}
+
+	got := s.Scan(context.Background())
+	if !called {
+		t.Fatal("Scan did not call the injected enumerator")
+	}
+	if len(got) != 1 || got[0].PID != 4242 || got[0].Version != "1.18.30" {
+		t.Fatalf("endpoints = %+v", got)
+	}
+}
+
+// On macOS argv comes from `ps`, which joins it with spaces: a path with a
+// space arrives as several elements. The executable's base name still has to
+// be found, or that server is invisible.
+func TestIsOpenCodeMatchesSplitArgs(t *testing.T) {
+	split := ProcInfo{PID: 1, Comm: "node",
+		Args: []string{"node", "/Users/me/My", "Tools/opencode/bin/opencode", "serve"}}
+	if !IsOpenCode(split) {
+		t.Errorf("IsOpenCode(%v) = false, want true", split.Args)
+	}
+	for _, p := range []ProcInfo{
+		{Comm: "bash", Args: []string{"bash", "-l"}},
+		{Comm: "vim", Args: []string{"vim", "notes.txt"}},
+	} {
+		if IsOpenCode(p) {
+			t.Errorf("IsOpenCode(%v) = true, want false", p.Args)
+		}
 	}
 }
 

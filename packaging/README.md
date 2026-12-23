@@ -4,8 +4,9 @@
 |---|---|
 | `install-share.sh` | Installs the per-user integrations under `/usr/share/agent-mission-control/` (used by `dist.sh`, the source PKGBUILD and the spec). A test keeps it identical to what the binary embeds |
 | `version.sh` | Sets/checks the version in the files that carry it outside the binary: `ui/omarchy/manifest.json`, `ui/gnome/metadata.json`, `rpm/agent-mission-control.spec` |
-| `dist.sh` | Builds the release assets into `dist/` (also what CI runs) |
+| `dist.sh` | Builds the release assets into `dist/` (also what CI runs), including the darwin binaries and tarballs cross-built from Linux |
 | `systemd/agent-mission-control.service` | The packaged user unit (`/usr/bin/amc serve -discover`). A test keeps it identical to the one `amc install` writes |
+| `launchd/io.github.rgolangh.agent-mission-control.plist` | The portable LaunchAgent shipped in the darwin tarball for a manual `launchctl bootstrap`. `amc install` writes its own (absolute paths) and is the supported route |
 | `arch/agent-mission-control-bin/` | AUR package repackaging the release tarballs (x86_64, aarch64) |
 | `arch/agent-mission-control/` | AUR package building from the source tarball |
 | `arch/update.sh` | Points both PKGBUILDs at a release (pkgver, sums, `.SRCINFO`) |

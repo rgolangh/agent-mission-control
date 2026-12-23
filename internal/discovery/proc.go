@@ -3,7 +3,9 @@ package discovery
 import (
 	"bufio"
 	"encoding/hex"
+	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -23,11 +25,14 @@ import (
 // below assumes a little-endian host (x86-64, arm64), which is what /proc
 // prints native-endian words on.
 
-// listener is one TCP socket in the LISTEN state.
+// listener is one TCP socket in the LISTEN state. On Linux it is joined to a
+// process through Inode; on macOS netstat names the process directly, so PID
+// is set and Inode is 0. Linux leaves PID 0.
 type listener struct {
 	Addr  netip.Addr
 	Port  uint16
 	Inode uint64
+	PID   int
 }
 
 // ProcInfo is what we know about a process when deciding whether it is one
@@ -40,6 +45,42 @@ type ProcInfo struct {
 }
 
 const tcpStateListen = "0A"
+
+// enumerateProcfs maps the listening TCP sockets under procRoot to the
+// processes that own them, keeping only processes match accepts.
+func enumerateProcfs(procRoot string, match func(ProcInfo) bool) []candidate {
+	listeners := listListeners(procRoot)
+	if len(listeners) == 0 {
+		return nil
+	}
+	byInode := make(map[uint64]listener, len(listeners))
+	for _, l := range listeners {
+		byInode[l.Inode] = l
+	}
+
+	// One candidate per (process, port): a dual-stack server shows up as two
+	// sockets on the same port.
+	seen := map[string]bool{}
+	var cands []candidate
+	for _, p := range readProcesses(procRoot) {
+		if !match(p) {
+			continue
+		}
+		for _, ino := range socketInodes(procRoot, p.PID) {
+			l, ok := byInode[ino]
+			if !ok {
+				continue
+			}
+			k := fmt.Sprintf("%d:%d", p.PID, l.Port)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			cands = append(cands, candidate{p.PID, "http://" + net.JoinHostPort(probeHost(l.Addr), strconv.Itoa(int(l.Port)))})
+		}
+	}
+	return cands
+}
 
 // parseListeners extracts LISTEN rows from the text of /proc/net/tcp or
 // /proc/net/tcp6. The first line is a header. Malformed rows are skipped.
