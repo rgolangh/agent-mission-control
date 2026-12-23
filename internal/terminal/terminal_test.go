@@ -19,6 +19,22 @@ func TestDetectKitty(t *testing.T) {
 	}
 }
 
+func TestDetectIterm(t *testing.T) {
+	got := Detect(env(map[string]string{"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t2p1:809486BF-B11F-4EB3-BBEB-C52A65D62262"}))
+	if got == nil || *got != (Terminal{Kind: "iterm2", Target: "w0t2p1:809486BF-B11F-4EB3-BBEB-C52A65D62262"}) {
+		t.Fatalf("Detect = %+v, want iterm2 with the session id", got)
+	}
+	if got := Detect(env(map[string]string{"TERM_PROGRAM": "iTerm.app"})); got != nil {
+		t.Errorf("no session id: Detect = %+v, want nil", got)
+	}
+	if got := Detect(env(map[string]string{"TERM_PROGRAM": "Apple_Terminal", "ITERM_SESSION_ID": "w0t2p1:ABC"})); got != nil {
+		t.Errorf("not iTerm: Detect = %+v, want nil", got)
+	}
+	if got := Detect(env(map[string]string{"TERM_PROGRAM": "iTerm.app", "KITTY_WINDOW_ID": "7", "KITTY_LISTEN_ON": "unix:/tmp/kitty"})); got == nil || got.Kind != "kitty" {
+		t.Errorf("kitty wins over iterm2: Detect = %+v", got)
+	}
+}
+
 func TestValid(t *testing.T) {
 	for _, tc := range []struct {
 		t    Terminal
@@ -35,6 +51,10 @@ func TestValid(t *testing.T) {
 		{Terminal{"kitty", "unix:/tmp/k", "7 or 8"}, false},
 		{Terminal{"kitty", "unix:/tmp/k", "-1"}, false},
 		{Terminal{"xterm", "unix:/tmp/k", "7"}, false},
+		{Terminal{"iterm2", "", "w0t2p1:809486BF"}, true},
+		{Terminal{"iterm2", "", "w0t2p1:\n"}, false},
+		{Terminal{"iterm2", "", ""}, false},
+		{Terminal{"iterm2", "", "w0t2p1:\x07"}, false},
 	} {
 		if got := tc.t.Valid(); got != tc.want {
 			t.Errorf("%+v.Valid() = %v, want %v", tc.t, got, tc.want)

@@ -71,7 +71,7 @@ struct WorkflowCard: View {
 				// A new ask starts with no picks and no typed half-answer.
 				.id(ask.id)
 			}
-			if Model.canFollowUp(workflow) {
+			if Model.canFollowUp(workflow) || Model.canItermSend(workflow) {
 				TextField(followUpPlaceholder, text: $followUp)
 					.textFieldStyle(.roundedBorder)
 					.font(.caption)

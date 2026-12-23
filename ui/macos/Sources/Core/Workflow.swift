@@ -45,12 +45,13 @@ struct Workflow: Decodable, Equatable, Identifiable {
 	let startedAt: String?
 	let updatedAt: String?
 	let pids: [Int]
+	let terminal: ItermTerminal?
 
 	private enum CodingKeys: String, CodingKey {
 		case id, adapter, sourceID = "source_id", status, message, title, location
 		case capabilities, tokenUsage = "token_usage", pending, stale
 		case staleReason = "stale_reason", startedAt = "started_at"
-		case updatedAt = "updated_at", pids
+		case updatedAt = "updated_at", pids, terminal
 	}
 
 	init(
@@ -59,7 +60,8 @@ struct Workflow: Decodable, Equatable, Identifiable {
 		location: String = "", canReceiveInput: Bool = false,
 		tokenUsage: TokenUsage? = nil, pending: [Ask] = [], stale: Bool = false,
 		staleReason: String = "", startedAt: String? = nil,
-		updatedAt: String? = nil, pids: [Int] = []
+		updatedAt: String? = nil, pids: [Int] = [],
+		terminal: ItermTerminal? = nil
 	) {
 		self.id = id
 		self.adapter = adapter
@@ -76,6 +78,7 @@ struct Workflow: Decodable, Equatable, Identifiable {
 		self.startedAt = startedAt
 		self.updatedAt = updatedAt
 		self.pids = pids
+		self.terminal = terminal
 	}
 
 	init(from decoder: Decoder) throws {
@@ -95,6 +98,7 @@ struct Workflow: Decodable, Equatable, Identifiable {
 		startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
 		updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
 		pids = try c.decodeIfPresent([Int].self, forKey: .pids) ?? []
+		terminal = try c.decodeIfPresent(ItermTerminal.self, forKey: .terminal)
 	}
 
 	/// updatedDate is when the source last reported anything; nil when absent

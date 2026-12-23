@@ -191,6 +191,14 @@ enum Model {
 		canInput(w) && w.pending.isEmpty && w.status != .running
 	}
 
+	/// canItermSend is the iTerm2 follow-up: a Claude Code session the hook
+	/// reported as running in iTerm2, idle and not waiting on an ask, can be
+	/// typed into through AppleScript even though the daemon cannot deliver
+	/// to it (claude-code is observe-only server-side).
+	static func canItermSend(_ w: Workflow) -> Bool {
+		!w.stale && w.terminal?.kind == "iterm2" && w.pending.isEmpty && w.status != .running
+	}
+
 	/// togglePick flips an option in a multi-select pick list, keeping the
 	/// question's option order so the answer reads the way the agent listed it.
 	static func togglePick(_ picked: [String], _ option: String, _ options: [String]) -> [String] {

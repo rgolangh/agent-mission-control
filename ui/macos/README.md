@@ -12,9 +12,17 @@ A menu-bar item for macOS 13 and later, with the same job as the
   refreshes). Answer a question with one click, approve or reject a
   permission, type a free-text answer, or send a finished or stuck agent a
   follow-up. A card whose agent is not stale and whose process ids the daemon
-  knows has a terminal button that brings that window forward. Cards show
+  knows has a terminal button that brings that window forward (a card whose
+  agent runs under a background host — e.g. Orca's terminal daemon — says so
+  instead, because there is no window). Cards show
   status, title, age, location, the last message, a static running mark while
-  the agent works, and a stale marker.
+  the agent works, and a stale marker. The panel opens on **Needs you**
+  whenever something needs you, so a waiting agent is never buried under the
+  idle ones in **All**.
+- **iTerm2 follow-ups:** a Claude Code session running in iTerm2 gets a
+  follow-up box even though the daemon cannot deliver to Claude Code
+  (observe-only server-side): the app types the text into the session
+  through AppleScript and submits it with a newline.
 - **Notifications:** a macOS notification when an agent starts needing you,
   and one for a cached-token expiry warning. A toggle in the footer switches
   them on — asking macOS the first time — and, once macOS has answered,
