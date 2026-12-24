@@ -190,6 +190,17 @@ This keeps a follow-up from accidentally approving a request or bypassing a ques
 It is also refused for stale workflows (their server is unreachable) and for
 Claude Code workflows, which are observe-only: answer those in their terminal.
 
+Completed (`done` or `failed`) workflows from any adapter are removed from AMC
+after 10 hours without activity. Running, waiting and stuck workflows are not
+expired. Configure the retention with `amc serve -completed-idle-after=24h`;
+`0` disables expiration. This removes only AMC's workflow record, not the
+session stored by the agent tool. The daemon has no separate config file. To
+change the systemd user service, inspect its current command with
+`systemctl --user cat agent-mission-control.service`, then run
+`systemctl --user edit agent-mission-control.service` and override `ExecStart`
+(clear the old value first) with that command plus the desired flag. Restart
+the service after saving the override.
+
 MCP (e.g. Claude Code): `claude mcp add agent-mission-control -- amc mcp`.
 Tools: `list_workflows`, `get_workflow`, `answer_workflow`, `resolve_permission`
 (`once` / `reject` only), `send_to_workflow`.

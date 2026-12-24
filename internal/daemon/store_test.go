@@ -158,6 +158,30 @@ func TestPruneIdleOnlyRemovesCompletedWorkflows(t *testing.T) {
 	}
 }
 
+func TestPruneIdleAcrossAdaptersUsesConfiguredRetention(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	old := now.Add(-11 * time.Hour)
+	recent := now.Add(-9 * time.Hour)
+	s.Apply(adapter.SourceEvent{Adapter: "opencode", SourceID: "done", Status: adapter.StatusDone, Message: "finished", Timestamp: old})
+	s.Apply(adapter.SourceEvent{Adapter: "claude-code", SourceID: "failed", Status: adapter.StatusFailed, Message: "failed", Timestamp: old})
+	s.Apply(adapter.SourceEvent{Adapter: "codex", SourceID: "recent", Status: adapter.StatusDone, Message: "finished", Timestamp: recent})
+	s.Apply(adapter.SourceEvent{Adapter: "opencode", SourceID: "running", Status: adapter.StatusRunning, Message: "working", Timestamp: old})
+	s.Apply(adapter.SourceEvent{Adapter: "claude-code", SourceID: "waiting", Status: adapter.StatusNeedsInput, Message: "asked", Timestamp: old,
+		Ask: &adapter.Ask{ID: "q", Kind: adapter.AskKindQuestion}})
+	s.Apply(adapter.SourceEvent{Adapter: "codex", SourceID: "stuck", Status: adapter.StatusStuck, Message: "blocked", Timestamp: old})
+
+	removed := s.PruneIdle("", now, 10*time.Hour)
+	if fmt.Sprint(removed) != "[claude-code:failed opencode:done]" {
+		t.Fatalf("removed = %v", removed)
+	}
+	for _, id := range []string{"codex:recent", "opencode:running", "claude-code:waiting", "codex:stuck"} {
+		if _, ok := s.Get(id); !ok {
+			t.Errorf("pruned workflow that should remain: %s", id)
+		}
+	}
+}
+
 func TestMetadataOnlyEventsUpdateLabelsWithoutTouchingState(t *testing.T) {
 	s := NewStore()
 	t0 := time.Now()

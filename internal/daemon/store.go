@@ -278,8 +278,9 @@ func (s *Store) deleteWorkflowLocked(id string) {
 	}
 }
 
-// PruneIdle removes old completed workflows for one adapter. Waiting and
-// active workflows are retained regardless of age. Returns removed IDs.
+// PruneIdle removes old completed workflows for one adapter. An empty adapter
+// name selects all adapters. Waiting and active workflows are retained
+// regardless of age. Returns removed IDs.
 func (s *Store) PruneIdle(adapterName string, now time.Time, idle time.Duration) []string {
 	if idle <= 0 {
 		return nil
@@ -288,7 +289,7 @@ func (s *Store) PruneIdle(adapterName string, now time.Time, idle time.Duration)
 	defer s.mu.Unlock()
 	var removed []string
 	for id, w := range s.m {
-		if w.Adapter != adapterName || (w.Status != adapter.StatusDone && w.Status != adapter.StatusFailed) || len(w.Pending) > 0 {
+		if (adapterName != "" && w.Adapter != adapterName) || (w.Status != adapter.StatusDone && w.Status != adapter.StatusFailed) || len(w.Pending) > 0 {
 			continue
 		}
 		at := workflowActivity(w)

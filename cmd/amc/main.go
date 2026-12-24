@@ -44,9 +44,10 @@ import (
 )
 
 const (
-	defaultListen   = "127.0.0.1:4200"
-	staleness       = 45 * time.Second
-	claudeIdleAfter = 24 * time.Hour
+	defaultListen        = "127.0.0.1:4200"
+	staleness            = 45 * time.Second
+	claudeIdleAfter      = 24 * time.Hour
+	completedIdleDefault = 10 * time.Hour
 )
 
 // commands maps every CLI name, aliases included, to its handler.
@@ -94,7 +95,7 @@ func usage() {
 }
 
 const usageText = `usage:
-  amc serve  [-listen 127.0.0.1:4200] [-opencode URL]... [-codex-socket PATH] [-discover] [-log-text]
+  amc serve  [-listen 127.0.0.1:4200] [-opencode URL]... [-codex-socket PATH] [-discover] [-completed-idle-after 10h] [-log-text]
   amc list   [-addr URL] [-json]                 list workflows (alias: status)
   amc get    [-addr URL] [-json] <id>            pending asks + history (alias: show)
   amc answer [-addr URL] [-ask ID] <id> <choice> answer a pending ask
@@ -132,9 +133,13 @@ func serve(args []string) error {
 	codexSocket := fs.String("codex-socket", "", "watch a shared Codex app-server Unix socket (or 'default')")
 	cacheLifetime := fs.Duration("cache-lifetime", 30*time.Minute, "assumed cache lifetime for warning estimates")
 	cacheLead := fs.Duration("cache-warning-lead", 5*time.Minute, "warn this long before the assumed cache lifetime (0 disables)")
+	completedIdleAfter := fs.Duration("completed-idle-after", completedIdleDefault, "remove done/failed workflows after this long without activity (0 disables)")
 	_ = fs.Parse(args)
 	if *discover && *discoverEvery <= 0 {
 		return fmt.Errorf("discover interval must be positive")
+	}
+	if *completedIdleAfter < 0 {
+		return fmt.Errorf("completed workflow retention must be non-negative")
 	}
 	warningAfter, err := cacheWarningAfter(*cacheLifetime, *cacheLead)
 	if err != nil {
@@ -388,7 +393,8 @@ func serve(args []string) error {
 		}()
 	}
 
-	// Claude Code: push-based, through `amc hook claude-code`.
+	// Claude Code: push-based, through `amc hook claude-code`. This maintenance
+	// loop also expires completed workflows for every adapter.
 	cc := claudecode.New()
 	mux := http.NewServeMux()
 	mux.Handle("/", daemon.Handler(store))
@@ -402,6 +408,12 @@ func serve(args []string) error {
 				return
 			case <-tick.C:
 				now := time.Now()
+				for _, id := range store.PruneIdle("", now, *completedIdleAfter) {
+					if strings.HasPrefix(id, claudecode.Name+":") {
+						cc.Forget(strings.TrimPrefix(id, claudecode.Name+":"))
+					}
+					logf("%s expired completed workflow after %s idle", id, *completedIdleAfter)
+				}
 				for id, alive := range cc.Alive() {
 					if alive {
 						continue
@@ -414,10 +426,6 @@ func serve(args []string) error {
 				}
 				for _, id := range cc.ExpireIdle(now, claudeIdleAfter) {
 					logf("%s:%s expired adapter state after %s idle", claudecode.Name, id, claudeIdleAfter)
-				}
-				for _, id := range store.PruneIdle(claudecode.Name, now, claudeIdleAfter) {
-					cc.Forget(strings.TrimPrefix(id, claudecode.Name+":"))
-					logf("%s expired completed workflow after %s idle", id, claudeIdleAfter)
 				}
 			}
 		}
