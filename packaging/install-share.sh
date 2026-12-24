@@ -16,7 +16,10 @@ cd "$(dirname "$0")/.."
 dest=${1:?usage: install-share.sh DEST}
 
 install -Dm644 integrations/opencode/agent-mission-control-bridge.js "$dest/opencode/agent-mission-control-bridge.js"
-(cd integrations/claude-code && find . -type f) | while read -r f; do
+# No `cd` here: with CDPATH set, bash prints the resolved directory on
+# relative cd, which would leak into this pipeline. %P gives paths
+# relative to the starting point.
+find integrations/claude-code -type f -printf '%P\n' | while read -r f; do
 	install -Dm644 "integrations/claude-code/$f" "$dest/claude-code/$f"
 done
 install -Dm644 -t "$dest/omarchy" ui/omarchy/manifest.json ui/omarchy/Widget.qml ui/omarchy/Api.qml ui/omarchy/README.md
