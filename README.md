@@ -60,9 +60,10 @@ will hit it. A follow-up itself uses tokens; send one only if it is useful.
 Ways to look at it:
 - **CLI:** `status`, `show`, `answer`, `send`.
 - **MCP server:** for an orchestrating agent.
-- **Desktop UI:** a widget for [Omarchy](https://omarchy.org)'s shell, or a
-  [GNOME Shell extension](ui/gnome/README.md). Both have an indicator, the
-  workflow list, notifications, and a jump to the agent's terminal (see
+- **Desktop UI:** a widget for [Omarchy](https://omarchy.org)'s shell, a
+  [GNOME Shell extension](ui/gnome/README.md), or the macOS
+  [menu-bar app](ui/macos/README.md). All three have an indicator, the workflow
+  list, notifications, and a jump to the agent's terminal (see
   [Jumping to the agent's tab](#jumping-to-the-agents-tab)).
 
 <img src="docs/demo/promo.gif" width="720" alt="Three agents working; one asks which session store to use, the Omarchy bar icon turns amber and notifies, the panel opens and the answer Redis is picked, then all three finish and the bar goes calm">
@@ -100,9 +101,15 @@ terminal.
 
 ## Requirements
 
-- Linux (discovery and liveness read `/proc`)
+- Linux (systemd user service) or macOS 13+ (launchd LaunchAgent, menu-bar app)
 - Go 1.27+ to build
 - OpenCode, Claude Code, and/or Codex
+
+Discovery on Linux reads `/proc`; on macOS it uses `netstat -anv -p tcp` and
+`ps`, and only maps sockets of your own processes (same guarantee as
+unreadable `/proc/<pid>/fd`). The Omarchy widget and GNOME extension are
+Linux-only; on macOS the menu-bar app ([ui/macos](ui/macos/README.md)) is the
+desktop UI, and the CLI and MCP work the same.
 
 ## Install
 
@@ -159,14 +166,105 @@ amc doctor
 Or from source: `CGO_ENABLED=0 GOBIN=~/.local/bin go install -trimpath github.com/rgolangh/agent-mission-control/cmd/amc@latest`,
 then `amc install`.
 
+### On macOS
+
+There is no package. The tarball carries the daemon **and** the menu-bar app;
+the bare binary is the daemon only.
+
+**Tarball (with the menu-bar app).** From the
+[latest release](https://github.com/rgolangh/agent-mission-control/releases/latest),
+take `amc-X.Y.Z-darwin-arm64.tar.gz` (Intel: `-amd64`):
+
+```bash
+tar -xzf amc-X.Y.Z-darwin-arm64.tar.gz
+cd amc-X.Y.Z-darwin-arm64
+./amc install --dry-run     # shows the app going into ~/Applications
+./amc install --enable      # daemon, LaunchAgent, integrations, and the app
+```
+
+`amc install` copies `Agent Mission Control.app` (next to `amc` in the tarball)
+into `~/Applications` and opens it. From then on:
+`~/.local/bin/amc` is the installed daemon binary.
+
+**Bare binary (daemon only):**
+
+```bash
+# Apple Silicon: amc-darwin-arm64; Intel: amc-darwin-amd64
+curl -LO https://github.com/rgolangh/agent-mission-control/releases/latest/download/amc-darwin-arm64
+curl -LO https://github.com/rgolangh/agent-mission-control/releases/latest/download/SHA256SUMS
+shasum -a 256 --check --ignore-missing SHA256SUMS
+chmod +x amc-darwin-arm64
+./amc-darwin-arm64 install --dry-run
+./amc-darwin-arm64 install
+amc doctor
+```
+
+This one installs no app: there is no bundle next to the binary. `amc install`
+says so, and `amc doctor` lists it as a note rather than a problem.
+
+**From source:** `make macos-app && make install` builds the app, stages it at
+the repository root (where `amc install` looks for it) and runs
+`./amc install --enable`. `amc install` only finds the app next to the `amc`
+it is running, so a `go install`ed binary installs none.
+
+Things that differ from Linux:
+
+- `~/.local/bin` is **not** on the default zsh `PATH`. Add it before hooks can
+  run `amc`: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`.
+- Anything downloaded through a browser is quarantined by Gatekeeper. Use
+  `curl` (as above), or clear the attribute after extracting — the tarball's
+  members carry it:
+
+  ```bash
+  xattr -d com.apple.quarantine amc
+  xattr -dr com.apple.quarantine "Agent Mission Control.app"
+  ```
+
+  Right-click → **Open** on the app once does the same for it. Neither the
+  binaries nor the app are Developer ID signed or notarised: the arm64 binary
+  carries the Go linker's ad-hoc signature, the amd64 one is unsigned, and the
+  app is ad-hoc signed by its build.
+- `amc install` writes `~/.local/bin/amc`, the LaunchAgent
+  `~/Library/LaunchAgents/io.github.rgolangh.agent-mission-control.plist`
+  (which starts the daemon at login and restarts it if it fails) and logs to
+  `~/Library/Logs/agent-mission-control.log`.
+- The menu-bar app goes into `~/Applications`. "Launch at login" in its menu is
+  a per-app login item (`SMAppService`), which macOS only accepts from
+  `~/Applications` or `/Applications`. A rebuild changes the app's ad-hoc
+  signature and macOS then drops the registration: switch the toggle off before
+  re-installing the app, and on again after.
+- An app you already keep in `~/Applications` is not overwritten: `amc install`
+  refuses (it did not write it) unless you pass `--force`. To install
+  everything else without touching it, name the other components:
+  `amc install --only daemon,opencode,claude-code`.
+- The app talks to the daemon over `127.0.0.1:4200` with the Bearer token in
+  the runtime directory, exactly like the other UIs. Quitting it leaves the
+  daemon running. `--print-state` and `--render-panel /tmp/panel.png` are there
+  for when it shows something odd ([ui/macos](ui/macos/README.md)).
+- There is no `XDG_RUNTIME_DIR` on macOS, so runtime files live in
+  `~/Library/Caches/agent-mission-control/run`. If you do set
+  `XDG_RUNTIME_DIR`, the LaunchAgent reads it from the plist: re-run
+  `amc install` after changing it. A socket path over 103 bytes cannot bind;
+  `amc doctor` points this out.
+- Restart the daemon with
+  `launchctl kickstart -k gui/$(id -u)/io.github.rgolangh.agent-mission-control`,
+  and read the log with `tail -f ~/Library/Logs/agent-mission-control.log`.
+- The agent appears in System Settings → General → Login Items, where it can be
+  disabled. Re-enable it there and run `amc install` again.
+- The tarball also contains a portable plist if you prefer
+  `launchctl bootstrap gui/$(id -u) …` over `amc install`; `amc install` is the
+  supported route.
+
 `install` puts in place, for your user only:
 - the binary, in `~/.local/bin` (not with a package: that one is in `/usr/bin`);
-- a systemd user service, which it starts (with a package: enables the packaged one);
+- a systemd user service, which it starts (with a package: enables the packaged
+  one), or a launchd LaunchAgent on macOS;
 - the OpenCode bridge plugin, if OpenCode is installed;
 - the Claude Code hooks plugin, if Claude Code is installed
   (with a package, these two and the Omarchy widget are links to the package's files);
 - the desktop UI it detects: the omarchy-shell widget (unless `omarchy plugin
-  add` manages it) or the GNOME Shell extension (unless packaged).
+  add` manages it), the GNOME Shell extension (unless packaged), or on macOS
+  the menu-bar app (when the bundle sits next to the `amc` you ran).
 
 It only adds files and never edits your existing configuration. It refuses to
 overwrite anything it didn't write (unless `--force`) and leaves symlinks
@@ -188,7 +286,9 @@ amc send <id> <text...>    # follow-up message to a finished or stuck agent
 Use `amc get <id>` to inspect it, then `amc answer <id> <choice>` to respond.
 This keeps a follow-up from accidentally approving a request or bypassing a question.
 It is also refused for stale workflows (their server is unreachable) and for
-Claude Code workflows, which are observe-only: answer those in their terminal.
+Claude Code workflows, which are observe-only through the daemon: answer those
+in their terminal. (The macOS menu-bar app can type a follow-up into a Claude
+Code session running in iTerm2, through AppleScript.)
 
 Completed (`done` or `failed`) workflows from any adapter are removed from AMC
 after 10 hours without activity. Running, waiting and stuck workflows are not
@@ -220,7 +320,11 @@ analysis is in [docs/threat-model.md](docs/threat-model.md).
 ## Status
 
 Early and moving fast; interfaces may change. Tested against OpenCode 1.18
-and 2.2 and Claude Code 2.1 on Linux. Planned: more adapters
+and 2.2 and Claude Code 2.1 on Linux. macOS: the full suite (including the
+darwin `netstat`/`ps` discovery test and the launchd installer tests) runs on
+macOS in CI; OpenCode/Codex integration is covered by the fake-server
+integration tests, not by a live agent session yet; the launchd lifecycle has
+not been exercised by a real install on a machine. Planned: more adapters
 (GitHub PRs, Jira) linked to the sessions that produced them, and a shared
 web view.
 

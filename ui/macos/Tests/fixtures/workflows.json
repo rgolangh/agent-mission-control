@@ -1,0 +1,56 @@
+{
+  "workflows": [
+    {
+      "id": "claude-code:11111111-2222-3333-4444-555555555555",
+      "adapter": "claude-code",
+      "source_id": "11111111-2222-3333-4444-555555555555",
+      "status": "needs_input",
+      "message": "asks: Which database should I use?",
+      "title": "/implement auth",
+      "location": "/Users/dev/project",
+      "capabilities": { "can_receive_input": true },
+      "token_usage": {
+        "input": 41234,
+        "cached_input": 23000,
+        "output": 5120,
+        "observed_at": "2026-11-17T11:18:21.106444+02:00",
+        "warning_after_seconds": 3600,
+        "assumed_lifetime_seconds": 18000
+      },
+      "pending": [
+        {
+          "id": "ask-1",
+          "kind": "question",
+          "questions": [
+            {
+              "question": "Which database should I use?",
+              "header": "Database",
+              "options": ["Postgres", "SQLite", "MySQL"],
+              "multiple": false,
+              "free_text": true
+            }
+          ]
+        }
+      ],
+      "origin": "claude-code",
+      "started_at": "2026-11-17T10:57:23.177685+02:00",
+      "updated_at": "2026-11-17T11:18:21.106444+02:00",
+      "last_activity": "2026-11-17T11:20:22.508721+02:00",
+      "pids": [30927, 1720, 1693, 1682]
+    },
+    {
+      "id": "opencode:abcdef",
+      "adapter": "opencode",
+      "source_id": "abcdef",
+      "status": "running",
+      "message": "working",
+      "title": "Refactor the poller",
+      "location": "/Users/dev/other",
+      "capabilities": { "can_receive_input": true },
+      "origin": "opencode",
+      "started_at": "2026-11-17T11:13:43.7791+02:00",
+      "updated_at": "2026-11-17T11:17:20.814765+02:00",
+      "pids": [4001, 1]
+    }
+  ]
+}

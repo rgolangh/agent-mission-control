@@ -19,7 +19,8 @@ URL:            https://github.com/rgolangh/agent-mission-control
 # Release asset made by packaging/dist.sh (git archive of the tag).
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}.tar.gz
 
-# Standard library only: no bundled Go modules.
+# Two third-party Go modules (coder/websocket, golang.org/x/sys), fetched from
+# the module proxy at build time and pinned by go.sum: nothing is vendored.
 ExclusiveArch:  %{golang_arches}
 BuildRequires:  golang >= 1.27
 BuildRequires:  go-rpm-macros

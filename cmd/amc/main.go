@@ -125,7 +125,7 @@ func serve(args []string) error {
 	password := fs.String("opencode-password", os.Getenv("OPENCODE_SERVER_PASSWORD"), "basic auth password for non-discovered OpenCode servers")
 	var servers stringList
 	fs.Var(&servers, "opencode", "OpenCode server base URL (repeatable; default http://localhost:4096)")
-	discover := fs.Bool("discover", false, "automatically discover local OpenCode servers and the default Codex app-server socket (Linux)")
+	discover := fs.Bool("discover", false, "automatically discover local listening OpenCode servers and the default Codex app-server socket")
 	discoverEvery := fs.Duration("discover-interval", 3*time.Second, "how often -discover rescans")
 	hungAfter := fs.Duration("hung-after", 15*time.Minute, "flag a running workflow as stuck after this long with no activity at all (0 disables)")
 	openCodeIdleAfter := fs.Duration("opencode-idle-after", time.Hour, "remove a completed OpenCode workflow after this long with no activity (0 keeps them)")

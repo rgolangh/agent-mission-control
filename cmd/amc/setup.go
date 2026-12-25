@@ -48,7 +48,7 @@ func installEnv() (install.Env, error) {
 
 func installFlags(name string, args []string) (install.Options, error) {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
-	only := fs.String("only", "", "comma-separated components (daemon,opencode,claude-code,omarchy,gnome); default: everything detected")
+	only := fs.String("only", "", "comma-separated components (daemon,opencode,claude-code,omarchy,gnome; menubar on macOS); default: everything detected")
 	dry := fs.Bool("dry-run", false, "show what would change, change nothing")
 	force := fs.Bool("force", false, "overwrite (or remove) files not written by agent-mission-control, or changed since")
 	enable := fs.Bool("enable", false, "also run the commands that change other tools' settings (enable the shell extension, place the bar widget)")
@@ -92,6 +92,19 @@ func versionCmd([]string) error {
 	return nil
 }
 
+// doctorStatus is the platform's half of doctor: what the service is called,
+// how to start/restart it and where its log is (setup_status_*.go).
+type doctorStatus struct {
+	RunDirNote  string // non-empty: a note instead of the XDG_RUNTIME_DIR check
+	ServiceWhat string
+	StartHint   string
+	LogHint     string
+	RestartHint string
+	SocketCheck string // non-empty: what is wrong with the socket path
+	SocketFix   string
+	Active      bool
+}
+
 // doctor checks the whole chain and says what to do about each problem.
 func doctor([]string) error {
 	e, err := installEnv()
@@ -112,18 +125,25 @@ func doctor([]string) error {
 	fmt.Printf("amc %s\n\n", version)
 
 	fmt.Println("daemon")
+	st := platformStatus()
 	onPath, _ := exec.LookPath("amc")
 	check(onPath != "", "amc is on PATH ("+orDash(onPath)+")", "add ~/.local/bin to PATH (hooks run `amc` by name)")
-	check(os.Getenv("XDG_RUNTIME_DIR") != "", "XDG_RUNTIME_DIR is set", "log in through systemd-logind (a normal desktop session); otherwise the socket lives in "+paths.RuntimeDir())
-	active := exec.Command("systemctl", "--user", "is-active", "--quiet", "agent-mission-control.service").Run() == nil
-	check(active, "service agent-mission-control.service is running", "amc install, or: systemctl --user enable --now agent-mission-control")
+	if st.RunDirNote != "" {
+		note(st.RunDirNote)
+	} else {
+		check(os.Getenv("XDG_RUNTIME_DIR") != "", "XDG_RUNTIME_DIR is set", "log in through systemd-logind (a normal desktop session); otherwise the socket lives in "+paths.RuntimeDir())
+	}
+	if st.SocketCheck != "" {
+		check(false, st.SocketCheck, st.SocketFix)
+	}
+	check(st.Active, st.ServiceWhat, st.StartHint)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	health := map[string]any{}
 	err = daemon.Call(ctx, http.MethodGet, daemon.DefaultAddr(), "/healthz", nil, &health)
-	check(err == nil, "API answers on "+paths.Socket(), "is the service running? journalctl --user -u agent-mission-control.service")
+	check(err == nil, "API answers on "+paths.Socket(), st.LogHint)
 	if v, ok := health["version"].(string); ok {
-		check(v == version, "running daemon is this version ("+v+")", "systemctl --user restart agent-mission-control.service")
+		check(v == version, "running daemon is this version ("+v+")", st.RestartHint)
 	}
 	if _, err := paths.ReadSecret(paths.Token()); err == nil {
 		note("TCP token present and private (for the desktop widget)")

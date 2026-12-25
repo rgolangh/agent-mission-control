@@ -1,18 +1,18 @@
 // Package discovery finds OpenCode servers already running on this machine so
 // agent-mission-control can attach to them without being told their URLs.
 //
-// Method: map listening TCP sockets to the processes that own them (via
-// /proc), keep only processes that look like OpenCode, then confirm each
-// candidate really is an OpenCode API server before reporting it: a v1
-// server with GET /global/health, a v2 server (the shared background
-// service, which serves its web UI on unknown paths) with GET /api/info.
-// Two independent checks matter because nothing else should ever receive
-// the OpenCode password: the owning process must be OpenCode, and the port
-// must answer like OpenCode.
+// Method: map listening TCP sockets to the processes that own them (/proc on
+// Linux, netstat and ps on macOS), keep only processes that look like
+// OpenCode, then confirm each candidate really is an OpenCode API server
+// before reporting it: a v1 server with GET /global/health, a v2 server (the
+// shared background service, which serves its web UI on unknown paths) with
+// GET /api/info. Two independent checks matter because nothing else should
+// ever receive the OpenCode password: the owning process must be OpenCode, and
+// the port must answer like OpenCode.
 //
 // Limits: only listening servers can be found — a v1 `opencode` without
 // --port does not listen (that is what the bridge plugin was for); v2 always
-// does, through its shared service. Linux only (needs /proc).
+// does, through its shared service. Linux and macOS.
 package discovery
 
 import (
@@ -26,7 +26,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -76,12 +75,16 @@ type Change struct {
 }
 
 // Scanner finds OpenCode servers. The zero value is not usable; call New.
-// Fields exist so tests can point it at a fake /proc.
+// Fields exist so tests can point it at a fake process table.
 type Scanner struct {
 	ProcRoot     string              // default "/proc"
 	HTTP         *http.Client        // default: short timeout, no redirects
 	Match        func(ProcInfo) bool // default IsOpenCode
 	MissesToDrop int                 // scans an endpoint may go missing before Removed; default 2
+
+	// enumerate maps listening sockets to candidate processes. Unexported:
+	// it is a test seam and defaults to the platform implementation.
+	enumerate func(procRoot string, match func(ProcInfo) bool) []candidate
 }
 
 func New() *Scanner {
@@ -95,16 +98,19 @@ func New() *Scanner {
 		},
 		Match:        IsOpenCode,
 		MissesToDrop: 2,
+		enumerate:    platformEnumerate,
 	}
 }
 
 // IsOpenCode reports whether a process looks like OpenCode: its name, its
-// executable, or its first two arguments (to catch `node /path/opencode`)
-// mention "opencode". Deliberately loose — the health check is the real gate.
+// executable, or an argument (to catch `node /path/opencode`) mentions
+// "opencode". All arguments are checked because macOS's `ps` splits argv on
+// spaces, so a path with a space arrives as several pieces. Deliberately
+// loose — the health check is the real gate.
 func IsOpenCode(p ProcInfo) bool {
 	names := []string{p.Comm, filepath.Base(p.Exe)}
-	for i := 0; i < len(p.Args) && i < 2; i++ {
-		names = append(names, filepath.Base(p.Args[i]))
+	for _, a := range p.Args {
+		names = append(names, filepath.Base(a))
 	}
 	for _, n := range names {
 		if strings.Contains(strings.ToLower(n), "opencode") {
@@ -122,36 +128,11 @@ type candidate struct {
 // Scan returns every verified OpenCode endpoint on this machine right now,
 // sorted by URL.
 func (s *Scanner) Scan(ctx context.Context) []Endpoint {
-	listeners := listListeners(s.ProcRoot)
-	if len(listeners) == 0 {
-		return nil
+	en := s.enumerate
+	if en == nil {
+		en = platformEnumerate
 	}
-	byInode := make(map[uint64]listener, len(listeners))
-	for _, l := range listeners {
-		byInode[l.Inode] = l
-	}
-
-	// One candidate per (process, port): a dual-stack server shows up as two
-	// sockets on the same port.
-	seen := map[string]bool{}
-	var cands []candidate
-	for _, p := range readProcesses(s.ProcRoot) {
-		if !s.Match(p) {
-			continue
-		}
-		for _, ino := range socketInodes(s.ProcRoot, p.PID) {
-			l, ok := byInode[ino]
-			if !ok {
-				continue
-			}
-			k := fmt.Sprintf("%d:%d", p.PID, l.Port)
-			if seen[k] {
-				continue
-			}
-			seen[k] = true
-			cands = append(cands, candidate{p.PID, "http://" + net.JoinHostPort(probeHost(l.Addr), strconv.Itoa(int(l.Port)))})
-		}
-	}
+	cands := en(s.ProcRoot, s.Match)
 
 	var (
 		mu  sync.Mutex

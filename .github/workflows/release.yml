@@ -3,6 +3,11 @@ name: release
 # Tag vX.Y.Z (after `packaging/version.sh set X.Y.Z` is committed) to publish:
 # binaries, tarballs, source, the GNOME extension zip, Arch packages, RPMs,
 # the updated AUR files and SHA256SUMS. See packaging/README.md.
+#
+# The macOS assets are built on a macOS runner (dist-darwin.sh) because the
+# menu-bar app needs swiftc, codesign and bsdtar: amc-darwin-{amd64,arm64} and
+# their tarballs, which carry "Agent Mission Control.app". The darwin Go tests
+# run in ci.yml's macos job, not here.
 
 # Pull requests that touch packaging (and manual runs) build and test every
 # package the same way, at the version in the files, but publish nothing:
@@ -13,6 +18,7 @@ on:
   pull_request:
     paths:
       - packaging/**
+      - ui/macos/**
       - .copr/**
       - .github/workflows/release.yml
       - go.mod
@@ -51,6 +57,29 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # The macOS assets, built where the app builds: bare amc-darwin-* binaries
+  # and the tarballs that carry "Agent Mission Control.app". The version comes
+  # from the build job (github.ref_name is e.g. "22/merge" on a pull request).
+  macos:
+    needs: build
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: dist-darwin
+        run: packaging/dist-darwin.sh "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-darwin
           path: dist/
           if-no-files-found: error
 
@@ -127,7 +156,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build, arch, rpm]
+    needs: [build, macos, arch, rpm]
     if: startsWith(github.ref, 'refs/tags/')
     env:
       VERSION: ${{ needs.build.outputs.version }}

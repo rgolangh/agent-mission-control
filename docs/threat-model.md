@@ -75,13 +75,13 @@ user** through the agent.
 | You | Everything | Trusted |
 | **Agent output** (LLM text, shaped by repo content, web pages, issues it reads) | Titles, messages, questions, everything the daemon shows or forwards | **Untrusted.** The central boundary of this system: prompt injection makes it attacker-controlled |
 | Web pages in your browser | Loopback ports, via CSRF and DNS rebinding | Untrusted |
-| Other processes of your user | All loopback ports, `/proc` of your processes, your files | Mostly trusted (already you), but includes sandboxed apps (Flatpak with network) that share the loopback interface |
-| Other local users (shared machine) | Loopback TCP ports; **not** your `/proc/<pid>/fd` or files | Untrusted |
+| Other processes of your user | All loopback ports, `/proc` of your processes (macOS: their `netstat` sockets, `ps` details), your files | Mostly trusted (already you), but includes sandboxed apps (Flatpak with network) that share the loopback interface |
+| Other local users (shared machine) | Loopback TCP ports; **not** your `/proc/<pid>/fd` or files (macOS: sockets are filtered to your uid) | Untrusted |
 | Supply chain (GitHub releases, plugin specifiers, OpenCode, Claude Code) | Code that runs in the daemon, the shell and the agents | Partially trusted |
 | Remote users (scenario 3, not built) | Nothing today | n/a |
 
-Assumption for severities: a single-user Linux desktop with a browser. Where
-the rating changes on a shared machine, it says so.
+Assumption for severities: a single-user Linux or macOS desktop with a browser.
+Where the rating changes on a shared machine, it says so.
 
 ## 4. Findings
 
@@ -274,9 +274,17 @@ claude-code sessions.
 > `TestPruneIdleOnlyRemovesCompletedWorkflows`, `TestExpireIdleSessions`, and
 > `TestNormalizeBoundsSessionState`.
 
-**L4. Discovery trusts any same-user process named `*opencode*`.** *Verified (boundary), design (impact).*
+**L4. Discovery trusts any same-user process whose command line mentions `opencode`.** *Verified (boundary), design (impact).*
 Cross-user spoofing is blocked by the kernel: another user's
 `/proc/<pid>/fd` is unreadable (verified), so their sockets can't be mapped.
+On macOS, where there is no `/proc`, sockets are mapped with
+`netstat -anv -p tcp` and `ps -ww -p <pids> -o pid=,uid=,args=`, and any
+process whose `ps` uid is not the current uid is skipped: the same guarantee,
+enforced by us rather than by the kernel. A process matches when its name or
+any argument mentions OpenCode, on both platforms; macOS reports argv as one
+space-joined string, so there an argument that merely contains the word
+matches too. An impostor controls its own command line, so this is a filter
+for accidents, not a defense.
 A same-user impostor could receive answers and prompts, and before the
 mitigation the configured `-opencode-password` was sent to every discovered
 server (known gap).
@@ -311,8 +319,14 @@ The bridge would install from GitHub into **every** OpenCode process, and the
 Claude plugin runs `amc` from `PATH` on every hook. *Fix:* pin
 plugin specifiers to a tag or commit (`github:…#<sha>`); publish SHA-256
 checksums (and ideally Sigstore signatures) for release binaries; pin GitHub
-Actions by SHA; keep the Go code stdlib-only (current state: zero third-party
-Go modules).
+Actions by SHA; keep the third-party Go surface small (current state:
+`coder/websocket` and, for macOS process introspection, `golang.org/x/sys`).
+
+The macOS menu-bar app widens this by one artifact: a Swift bundle built on the
+release runner and shipped in the tarball. It cannot be Developer ID signed or
+notarised here, so it is only ad-hoc signed; it travels with the same release
+and the same `SHA256SUMS` as the binary, and `amc install` copies it byte for
+byte (modes included) rather than fetching anything.
 
 **L6. Sensitive text at rest in the journal.** *Design.*
 The daemon logs titles, messages and questions to journald (persistent on
@@ -332,6 +346,18 @@ availability risk, not a security one: it fails closed (no bridge).
 
 - **Daemon browser guard:** forged `Host` → 403; non-JSON POST → 415 (verified).
   This blocks DNS rebinding and CSRF against port 4200.
+- **Same-user service:** on Linux the daemon is a systemd *user* unit; on macOS
+  a launchd LaunchAgent in `~/Library/LaunchAgents` loaded into the `gui/<uid>`
+  domain. Either way it runs as you, with no root and no system-wide install.
+- **Menu-bar app (macOS):** a SwiftUI client in `~/Applications`, installed by
+  `amc install` from the bundle in the release tarball. It is a client only:
+  the same loopback routes, the same Bearer token and the same input validation
+  as the other UIs, no new surface. It starts at login through a per-app
+  `SMAppService` login item, which the user can switch off in the app or in
+  System Settings, and only accepts registration from `~/Applications` or
+  `/Applications`. It is ad-hoc signed, which pins the bundle for macOS (the
+  login item's identity) but says nothing about who built it: integrity comes
+  from the tarball it arrived in and the release's SHA-256, like the binary.
 - **Input validation:** an answer must be one of the ask's options unless the
   question allows free text. Input to stale (unreachable) workflows is
   refused. `send` is refused while an ask is pending.
@@ -348,8 +374,9 @@ availability risk, not a security one: it fails closed (no bridge).
 - **No shell injection from agent text:** notifications and window focusing
   use argv (`execDetached`), never a shell string.
 - **Claude Code sessions are observe-only:** there is no input path into them.
-- **Small dependency surface:** Go standard library only. The plugins are
-  small and have no dependencies of their own.
+- **Small dependency surface:** two Go modules (`coder/websocket`,
+  `golang.org/x/sys` for the macOS sysctl calls); everything else is the
+  standard library. The plugins are small and have no dependencies of their own.
 
 ## 6. Out of scope today, required before scenario 3 (remote or shared view)
 

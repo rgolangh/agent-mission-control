@@ -28,6 +28,15 @@ func Detect(getenv func(string) string) *Terminal {
 	if t.Valid() {
 		return t
 	}
+	// iTerm2: ITERM_SESSION_ID names the session. There is no control
+	// socket; the session is driven through AppleScript (write text), so
+	// Address stays empty and the session id is the whole address.
+	if getenv("TERM_PROGRAM") == "iTerm.app" {
+		i := &Terminal{Kind: "iterm2", Target: getenv("ITERM_SESSION_ID")}
+		if i.Valid() {
+			return i
+		}
+	}
 	return nil
 }
 
@@ -42,8 +51,23 @@ func (t *Terminal) Valid() bool {
 	case "kitty":
 		id, err := strconv.ParseUint(t.Target, 10, 32)
 		return err == nil && id > 0 && strconv.FormatUint(id, 10) == t.Target && unixAddress(t.Address)
+	case "iterm2":
+		// The session id is "w0t2p1:<UUID>": opaque to us, only bounded:
+		// non-empty, short enough for an argv entry, no control characters.
+		// A terminal a UI cannot type into is not a terminal it can select.
+		return t.Address == "" && len(t.Target) > 0 && len(t.Target) <= 128 && isPrintable(t.Target)
 	}
 	return false
+}
+
+// isPrintable reports whether s is printable ASCII without spaces.
+func isPrintable(s string) bool {
+	for _, r := range []byte(s) {
+		if r < 0x21 || r > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // unixAddress accepts "unix:" followed by an absolute path or an abstract

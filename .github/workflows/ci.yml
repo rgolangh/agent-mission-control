@@ -28,6 +28,13 @@ jobs:
         run: go test -race ./...
       - name: build
         run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/amc
+      # The release darwin binaries are built natively by packaging/dist-darwin.sh
+      # on the macOS runner; this only keeps the cross-build honest.
+      - name: darwin cross-checks
+        run: |
+          GOOS=darwin go vet ./...
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/amc
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/amc
       - name: packaging versions agree (packaging/version.sh)
         run: packaging/version.sh show && test "$(packaging/version.sh show | sort -u | wc -l)" -eq 1
       - name: GNOME extension tests (gjs)
@@ -36,3 +43,29 @@ jobs:
           glib-compile-schemas --strict --targetdir=ui/gnome/schemas ui/gnome/schemas
           gjs -m ui/gnome/test/model.test.js
           gjs -m ui/gnome/test/schema.test.js
+
+  # The darwin suite: the only place the darwin build-tagged code runs for real
+  # (GOOS=darwin checks on Linux compile it but cannot execute it), including
+  # discovery's live netstat/ps test, the launchd install tests and the
+  # menu-bar app's swiftc harness (`ui/macos/test.sh`).
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -race ./...
+      # No SwiftPM on the Command Line Tools: test.sh is the plain swiftc
+      # harness, build.sh proves the bundle builds and signs.
+      - name: menu-bar app tests
+        run: ui/macos/test.sh
+      - name: menu-bar app build
+        run: ui/macos/build.sh

@@ -11,6 +11,10 @@
 #   agent-mission-control@rgolangh.github.io.shell-extension.zip
 #   SHA256SUMS
 #
+# The macOS assets are not built here: the menu-bar app needs swiftc, codesign
+# and bsdtar, so release.yml builds them on a macOS runner with
+# packaging/dist-darwin.sh.
+#
 # Usage: packaging/dist.sh vX.Y.Z   (from a clean checkout of the tag)
 set -eu
 cd "$(dirname "$0")/.."
@@ -38,6 +42,7 @@ for arch in amd64 arm64; do
 		--mtime="@$(git log -1 --format=%ct)" \
 		-C dist/stage -czf "dist/amc-$v-linux-$arch.tar.gz" "amc-$v-linux-$arch"
 done
+
 rm -rf dist/stage
 
 git archive --format=tar.gz --prefix="agent-mission-control-$v/" \
