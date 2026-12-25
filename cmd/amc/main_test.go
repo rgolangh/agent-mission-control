@@ -27,3 +27,12 @@ func TestUsageCommandsDispatch(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletedWorkflowRetentionDefault(t *testing.T) {
+	if completedIdleDefault.String() != "10h0m0s" {
+		t.Fatalf("completed workflow retention default = %s, want 10h", completedIdleDefault)
+	}
+	if !strings.Contains(usageText, "-completed-idle-after 10h") {
+		t.Fatalf("serve usage does not document completed workflow retention")
+	}
+}
