@@ -32,6 +32,12 @@ func Uninstall(e Env, opt Options) error {
 	if cmd := serviceStopCmd(); ownsService && len(cmd) > 0 && !opt.DryRun && controlsService {
 		_ = e.Run(cmd[0], cmd[1:]...)
 	}
+	// The omp link in the plugin dir belongs to omp, not to the manifest;
+	// only omp can remove it, and only if the staged dir is going away.
+	_, staged := m.Files[filepath.Join(e.Home, ".local", "share", "agent-mission-control", "omp", "amc.mjs")]
+	if staged && !opt.DryRun && e.Look != nil && e.Look("omp") {
+		_ = e.Run("omp", "plugin", "uninstall", "agent-mission-control")
+	}
 	paths := make([]string, 0, len(m.Files))
 	for p := range m.Files {
 		paths = append(paths, p)

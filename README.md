@@ -19,6 +19,7 @@ you (or an orchestrating agent, over MCP) answer it.
 | **OpenCode v1** | Daemon reads OpenCode's own HTTP/SSE API. A tiny plugin gives a plain `opencode` an authenticated local port so every session is discovered automatically | See state, answer questions, approve or reject permissions, send follow-ups |
 | **Claude Code** | A hooks-only Claude Code plugin pushes session events to the daemon | See state, questions and permission prompts (answer in the terminal; Claude Code has no input API) |
 | **Codex** | Daemon connects to a shared Codex app-server Unix socket | See state, answer questions, approve or reject command and supported file requests, send follow-ups |
+| **omp** | A small omp extension (linked by `amc install`) pushes session events to the daemon | See state, questions and token usage (answer in the terminal; omp has no input API) |
 
 With `amc install --enable`, the AMC service discovers Codex's default shared
 app-server socket automatically when it appears. Start Codex normally on a

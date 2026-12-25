@@ -19,6 +19,8 @@ func testEnv(t *testing.T, tools ...string) (Env, *[]string, *bytes.Buffer) {
 		"integrations/opencode/agent-mission-control-bridge.js": {Data: []byte("bridge v1")},
 		"integrations/claude-code/.claude-plugin/plugin.json":   {Data: []byte(`{"name":"agent-mission-control"}`)},
 		"integrations/claude-code/hooks/hooks.json":             {Data: []byte(`{"hooks":{}}`)},
+		"integrations/omp/package.json":                         {Data: []byte(`{"name":"agent-mission-control"}`)},
+		"integrations/omp/amc.mjs":                              {Data: []byte("// amc extension posting to /hooks/omp")},
 		"ui/omarchy/Widget.qml":                                 {Data: []byte("Item {}")},
 	}
 	var ran []string

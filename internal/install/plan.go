@@ -73,6 +73,23 @@ func Plan(e Env) ([]Component, error) {
 	cc.Notes = []string{"Loads in new Claude Code sessions as agent-mission-control@skills-dir (run /reload-plugins in open ones)."}
 	comps = append(comps, cc)
 
+	pi := Component{Name: "omp"}
+	pi.Detected, pi.Why = detect(e, "omp", "")
+	if pi.Detected {
+		// `omp plugin link` symlinks the staging dir into the active
+		// profile's plugin directory, so every new omp session loads the
+		// extension. omp owns the link; amc owns the staged files.
+		ompStage := filepath.Join(e.Home, ".local", "share", "agent-mission-control", "omp")
+		f, err := assetFiles(e.Assets, "integrations/omp", ompStage)
+		if err != nil {
+			return nil, err
+		}
+		pi.Files = f
+		pi.Post = [][]string{{"omp", "plugin", "link", ompStage}}
+		pi.Notes = []string{"Loads in new omp sessions (per profile: rerun for other --profile setups)."}
+	}
+	comps = append(comps, pi)
+
 	om := Component{Name: "omarchy"}
 	om.Detected, om.Why = detect(e, "omarchy-shell", "")
 	if f, err := assetFiles(e.Assets, "ui/omarchy", e.omarchyDir()); err == nil {

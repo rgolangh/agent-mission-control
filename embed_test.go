@@ -15,6 +15,8 @@ func TestAssetsContainInstallables(t *testing.T) {
 		"integrations/opencode/agent-mission-control-bridge.js",
 		"integrations/claude-code/.claude-plugin/plugin.json",
 		"integrations/claude-code/hooks/hooks.json",
+		"integrations/omp/package.json",
+		"integrations/omp/amc.mjs",
 		"ui/omarchy/Widget.qml",
 		"ui/omarchy/Api.qml",
 		"ui/omarchy/manifest.json",
@@ -74,6 +76,7 @@ func TestPackagedShareMatchesEmbeddedAssets(t *testing.T) {
 		"opencode":    "integrations/opencode",
 		"claude-code": "integrations/claude-code",
 		"omarchy":     "ui/omarchy",
+		"omp":         "integrations/omp",
 	}
 	got := map[string]bool{}
 	filepath.WalkDir(dest, func(p string, d fs.DirEntry, err error) error {
