@@ -49,7 +49,7 @@ const (
 	staleness            = 45 * time.Second
 	claudeIdleAfter      = 24 * time.Hour
 	completedIdleDefault = 10 * time.Hour
-  ompIdleAfter         = 24 * time.Hour
+	ompIdleAfter         = 24 * time.Hour
 )
 
 // commands maps every CLI name, aliases included, to its handler.
