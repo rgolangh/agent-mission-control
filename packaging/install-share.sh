@@ -30,3 +30,6 @@ done
 for f in ui/omarchy/manifest.json ui/omarchy/Widget.qml ui/omarchy/Api.qml ui/omarchy/README.md; do
 	put "$f" "$dest/omarchy/${f##*/}"
 done
+for f in integrations/omp/package.json integrations/omp/amc.mjs integrations/omp/README.md; do
+	put "$f" "$dest/omp/${f##*/}"
+done

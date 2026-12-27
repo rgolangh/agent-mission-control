@@ -48,7 +48,7 @@ func installEnv() (install.Env, error) {
 
 func installFlags(name string, args []string) (install.Options, error) {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
-	only := fs.String("only", "", "comma-separated components (daemon,opencode,claude-code,omarchy,gnome; menubar on macOS); default: everything detected")
+	only := fs.String("only", "", "comma-separated components (daemon,opencode,claude-code,omp,omarchy,gnome; menubar on macOS); default: everything detected")
 	dry := fs.Bool("dry-run", false, "show what would change, change nothing")
 	force := fs.Bool("force", false, "overwrite (or remove) files not written by agent-mission-control, or changed since")
 	enable := fs.Bool("enable", false, "also run the commands that change other tools' settings (enable the shell extension, place the bar widget)")
