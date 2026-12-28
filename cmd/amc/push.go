@@ -1,4 +1,4 @@
-// push.go wires the push-based agents (Claude Code, omp). They have no API
+// push.go wires the push-based agents (Claude Code, omp, pi). They have no API
 // to connect to: their hooks POST payloads to /hooks/<name>, and a sweep
 // notices sessions whose agent process exited without saying so.
 
@@ -47,7 +47,8 @@ type pushAgent struct {
 func (s *server) pushAgents() []pushAgent {
 	return []pushAgent{
 		newPushAgent(s, claudecode.Name, "claude", claudecode.New(), 4<<20),
-		newPushAgent(s, omp.Name, "omp", omp.New(), 1<<20),
+		newPushAgent(s, omp.Name, "omp", omp.New(omp.Name), 1<<20),
+		newPushAgent(s, omp.PiName, "pi", omp.New(omp.PiName), 1<<20),
 	}
 }
 

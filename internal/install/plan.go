@@ -19,6 +19,7 @@ func Plan(e Env) ([]Component, error) {
 		openCodeComponent,
 		claudeCodeComponent,
 		ompComponent,
+		piComponent,
 		omarchyComponent,
 		gnomeComponent,
 	} {
@@ -106,26 +107,39 @@ func claudeCodeComponent(e Env) (Component, error) {
 
 // ompComponent is the omp extension, linked with `omp plugin link`.
 func ompComponent(e Env) (Component, error) {
-	c := Component{Name: "omp"}
-	c.Detected, c.Why = detect(e, "omp", "")
-	if c.Detected {
-		// `omp plugin link` symlinks the staging dir into the active
-		// profile's plugin directory, so every new omp session loads the
-		// extension. omp owns the link; amc owns the staged files.
-		f, err := assetFiles(e.Assets, "integrations/omp", ompStage(e))
-		if err != nil {
-			return Component{}, err
-		}
-		c.Files = f
-		c.Post = [][]string{{"omp", "plugin", "link", ompStage(e)}}
-		c.Notes = []string{"Loads in new omp sessions (per profile: rerun for other --profile setups)."}
+	return piExtension(e, "omp", []string{"omp", "plugin", "link"},
+		"Loads in new omp sessions (per profile: rerun for other --profile setups).")
+}
+
+// piComponent is the same extension for pi, added with `pi install`.
+func piComponent(e Env) (Component, error) {
+	return piExtension(e, "pi", []string{"pi", "install"},
+		"Loads in new pi sessions (run /reload in open ones).")
+}
+
+// piExtension stages integrations/omp for the agent name (pi, or its fork
+// omp) and registers it with add + the staging dir. The agent owns that
+// registration; amc owns the staged files.
+func piExtension(e Env, name string, add []string, note string) (Component, error) {
+	c := Component{Name: name}
+	c.Detected, c.Why = detect(e, name, "")
+	if !c.Detected {
+		return c, nil
 	}
+	f, err := assetFiles(e.Assets, "integrations/omp", extensionStage(e, name))
+	if err != nil {
+		return Component{}, err
+	}
+	c.Files = f
+	c.Post = [][]string{append(add, extensionStage(e, name))}
+	c.Notes = []string{note}
 	return c, nil
 }
 
-// ompStage is where amc stages the omp extension for `omp plugin link`.
-func ompStage(e Env) string {
-	return filepath.Join(e.Home, ".local", "share", "agent-mission-control", "omp")
+// extensionStage is where amc stages the extension for name. The
+// directory's name is how the extension tells pi from omp.
+func extensionStage(e Env, name string) string {
+	return filepath.Join(e.Home, ".local", "share", "agent-mission-control", name)
 }
 
 // omarchyComponent is the Omarchy bar widget.

@@ -139,7 +139,7 @@ func TestPushAgentRoutes(t *testing.T) {
 	for _, a := range testServer().pushAgents() {
 		names = append(names, a.name)
 	}
-	if got := strings.Join(names, ","); got != "claude-code,omp" {
+	if got := strings.Join(names, ","); got != "claude-code,omp,pi" {
 		t.Errorf("push agents = %s; their names are the /hooks/<name> routes the plugins POST to", got)
 	}
 }
