@@ -13,13 +13,29 @@ import (
 	"github.com/rgolangh/agent-mission-control/internal/omp"
 )
 
+func testServer() *server {
+	return &server{ctx: context.Background(), store: daemon.NewStore(), logf: func(string, ...any) {}}
+}
+
+// pushAgentNamed returns the agent serve wires under name.
+func pushAgentNamed(t *testing.T, s *server, name string) pushAgent {
+	t.Helper()
+	for _, a := range s.pushAgents() {
+		if a.name == name {
+			return a
+		}
+	}
+	t.Fatalf("no push agent %q", name)
+	return pushAgent{}
+}
+
 func ompServe(t *testing.T) (*daemon.Store, *httptest.Server) {
 	t.Helper()
-	store := daemon.NewStore()
-	h := daemon.Guard(ompHooks(context.Background(), store, omp.New(), func(string, ...any) {}, false))
+	s := testServer()
+	h := daemon.Guard(pushAgentNamed(t, s, omp.Name).hooks)
 	srv := httptest.NewServer(h) // 127.0.0.1: the loopback guard passes
 	t.Cleanup(srv.Close)
-	return store, srv
+	return s.store, srv
 }
 
 func postOMP(t *testing.T, url, body string) *http.Response {
@@ -97,8 +113,33 @@ func TestOmpHooksBadInput(t *testing.T) {
 	}
 }
 
-func TestOmpIdleAfterConst(t *testing.T) {
-	if ompIdleAfter != 24*time.Hour {
-		t.Errorf("ompIdleAfter = %s, want 24h", ompIdleAfter)
+// The sweep drops a workflow whose agent process is gone: closing a
+// terminal sends no session end.
+func TestSweepDropsExitedProcess(t *testing.T) {
+	s := testServer()
+	a := pushAgentNamed(t, s, omp.Name)
+	srv := httptest.NewServer(daemon.Guard(a.hooks))
+	defer srv.Close()
+	const gone = 2_000_000_000 // no such pid
+	postOMP(t, srv.URL, `{"session_key":"9:/w","pid":2000000000,"cwd":"/w","event":"turn_start"}`)
+	if _, ok := s.store.Get("omp:9:/w"); !ok {
+		t.Fatal("turn_start must create the workflow")
+	}
+	s.sweep([]pushAgent{a}, 0, time.Now())
+	if _, ok := s.store.Get("omp:9:/w"); ok {
+		t.Fatalf("pid %d is not running: the sweep must drop its workflow", gone)
+	}
+	if alive := a.tracker.Alive(); len(alive) != 0 {
+		t.Errorf("the adapter must forget the session too, still has %v", alive)
+	}
+}
+
+func TestPushAgentRoutes(t *testing.T) {
+	var names []string
+	for _, a := range testServer().pushAgents() {
+		names = append(names, a.name)
+	}
+	if got := strings.Join(names, ","); got != "claude-code,omp" {
+		t.Errorf("push agents = %s; their names are the /hooks/<name> routes the plugins POST to", got)
 	}
 }

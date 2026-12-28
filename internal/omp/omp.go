@@ -83,6 +83,9 @@ func (a *Adapter) get(key string) *session {
 	return s
 }
 
+// SessionKey is the payload's session: workflows are "omp:<key>".
+func (a *Adapter) SessionKey(p Payload) string { return p.SessionKey }
+
 // Normalize maps one extension event to a SourceEvent. ok is false for
 // payloads that carry no workflow state.
 func (a *Adapter) Normalize(p Payload, now time.Time) (adapter.SourceEvent, bool) {
