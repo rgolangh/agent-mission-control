@@ -10,7 +10,7 @@
 %global uuid agent-mission-control@rgolangh.github.io
 
 Name:           agent-mission-control
-Version:        0.1.4
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        One view of your coding-agent sessions: working, waiting on you, done or stuck
 
@@ -100,6 +100,9 @@ go test ./...
 %{_datadir}/gnome-shell/extensions/%{uuid}/
 
 %changelog
+* Mon Dec 28 2026 Roy Golan <royg21@gmail.com> - 0.2.0-1
+- Release v0.2.0
+
 * Wed Nov 04 2026 Roy Golan <royg21@gmail.com> - 0.1.4-1
 - Release v0.1.4
 
