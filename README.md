@@ -295,7 +295,19 @@ Completed (`done` or `failed`) workflows from any adapter are removed from AMC
 after 10 hours without activity. Running, waiting and stuck workflows are not
 expired. Configure the retention with `amc serve -completed-idle-after=24h`;
 `0` disables expiration. This removes only AMC's workflow record, not the
-session stored by the agent tool. The daemon has no separate config file. To
+session stored by the agent tool.
+
+The list survives a daemon restart: it is kept in
+`~/.local/state/agent-mission-control/state.json` (macOS: `~/Library/Application
+Support/agent-mission-control/`), readable by you only. It holds titles,
+directories, statuses and the latest one-line message, never transcripts or
+pending questions. After a restart, workflows that were running or waiting show
+as `stale`, and can't be answered, until their agent reports again; sessions
+whose terminal closed meanwhile are dropped. `amc serve -state-file ""` keeps
+nothing on disk. A headless `claude -p` run keeps its final verdict, marked
+`(exited)`, until the same retention expires it.
+
+The daemon has no separate config file. To
 change the systemd user service, inspect its current command with
 `systemctl --user cat agent-mission-control.service`, then run
 `systemctl --user edit agent-mission-control.service` and override `ExecStart`

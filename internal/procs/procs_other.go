@@ -18,3 +18,6 @@ func Exe(pid int) string { return "" }
 
 // Alive returns false: this platform has no process tree support.
 func Alive(pid int) bool { return false }
+
+// StartTime returns 0: this platform has no process tree support.
+func StartTime(pid int) uint64 { return 0 }

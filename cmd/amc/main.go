@@ -71,7 +71,7 @@ func usage() {
 }
 
 const usageText = `usage:
-  amc serve  [-listen 127.0.0.1:4200] [-opencode URL]... [-codex-socket PATH] [-discover] [-completed-idle-after 10h] [-log-text]
+  amc serve  [-listen 127.0.0.1:4200] [-opencode URL]... [-codex-socket PATH] [-discover] [-completed-idle-after 10h] [-state-file PATH] [-log-text]
   amc list   [-addr URL] [-json]                 list workflows (alias: status)
   amc get    [-addr URL] [-json] <id>            pending asks + history (alias: show)
   amc answer [-addr URL] [-ask ID] <id> <choice> answer a pending ask
@@ -119,6 +119,9 @@ func status(args []string) error {
 		st := string(w.Status)
 		if w.Stale {
 			st += " (stale)"
+		}
+		if w.Ended {
+			st += " (exited)"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", st, orDash(w.Title), tilde(w.Location), shortID(w.SourceID), age(w.UpdatedAt), w.Message)
 	}

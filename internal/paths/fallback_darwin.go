@@ -10,3 +10,5 @@ import "path/filepath"
 func fallbackRuntimeDir(home string) string {
 	return filepath.Join(home, "Library", "Caches", "agent-mission-control", "run")
 }
+
+func stateHome(home string) string { return filepath.Join(home, "Library", "Application Support") }

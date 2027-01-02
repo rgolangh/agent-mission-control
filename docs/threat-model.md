@@ -338,6 +338,18 @@ statuses, not agent text, by default; `-log-text` to opt in.
 > events log their status, not their text. *Verified* by test
 > (`TestChangeLineKeepsAgentTextOutByDefault`) and live in the journal.
 
+> **Revisited** with the state file. To survive restarts the daemon
+> keeps each workflow's title, directory and latest one-line message in
+> `~/.local/state/agent-mission-control/state.json`. That is agent text at rest
+> again, but unlike the journal (readable by the `systemd-journal`, `adm` and
+> `wheel` groups) the file is 0600 in a 0700 directory: the exposure of the
+> agents' own transcripts, which hold far more. Pending asks, their options and
+> the text of earlier transitions are never written, and `serve -state-file ""`
+> turns it off. The file grants nothing: restored workflows have no input
+> binding and running or waiting ones are stale until their source reports.
+> *Verified* by tests (`TestStateFileIsPrivateAndMinimal`,
+> `TestStateSurvivesRestart`).
+
 **L7. The bridge depends on a private OpenCode SDK internal.** *Design.*
 `client._client.getConfig().fetch` can change in any release. This is an
 availability risk, not a security one: it fails closed (no bridge).

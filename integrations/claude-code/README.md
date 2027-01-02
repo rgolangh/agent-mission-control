@@ -15,6 +15,11 @@ to type into a Claude Code session, so you answer in the terminal (the
 dashboard can focus it, and in kitty select its tab: the hook reports which
 one, see [Jumping to the agent's tab](../../README.md#jumping-to-the-agents-tab)).
 
+A headless run (`claude -p`) is told apart by the
+`CLAUDE_CODE_SESSION_ATTENDED` variable Claude Code gives its hooks. Nobody can
+answer it, so a permission it asks for never shows as "needs you", and its final
+verdict stays in the list after the process exits.
+
 ## Install (no marketplace needed: a "skills-dir" plugin)
 
 ```bash

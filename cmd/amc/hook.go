@@ -60,6 +60,9 @@ func hook(args []string) error {
 	if t := terminal.Detect(os.Getenv); t != nil {
 		payload["mc_terminal"] = t
 	}
+	if unattended(os.Getenv) {
+		payload["mc_headless"] = true
+	}
 	payload = claudecode.Minimize(payload)
 
 	if *logFile != "" {
@@ -76,6 +79,21 @@ func hook(args []string) error {
 	defer cancel()
 	_ = daemon.Call(ctx, http.MethodPost, *addr, "/hooks/claude-code", payload, nil)
 	return nil
+}
+
+// unattended reports whether this hook runs for a Claude Code session nobody
+// sits at (claude -p): a permission it asks for is refused, not answered.
+// The payload does not say, but the environment Claude Code gives its hooks
+// does (checked on 2.1.358: "0" for claude -p, "1" for an interactive
+// session). Versions that don't set it are told apart by the entrypoint,
+// which a claude -p started from inside another session inherits, so it only
+// decides when the better signal is missing. Unknown means attended: a missed
+// "needs you" is worse than a spare one.
+func unattended(getenv func(string) string) bool {
+	if v := getenv("CLAUDE_CODE_SESSION_ATTENDED"); v != "" {
+		return v == "0"
+	}
+	return getenv("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli"
 }
 
 // findClaude returns the first pid in pids that is Claude Code, or 0. The

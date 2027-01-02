@@ -58,7 +58,7 @@ start() {
   "$state/bin/fake-opencode" -story "$story" -listen "127.0.0.1:$fake_port" >"$state/fake.log" 2>&1 &
   echo $! >"$state/fake.pid"
   XDG_RUNTIME_DIR=$runtime CLAUDE_CONFIG_DIR=$state/claude \
-    "$state/bin/amc" serve -listen "$listen" -opencode "http://127.0.0.1:$fake_port" \
+    "$state/bin/amc" serve -state-file "" -listen "$listen" -opencode "http://127.0.0.1:$fake_port" \
     >"$state/daemon.log" 2>&1 &
   echo $! >"$state/daemon.pid"
   for _ in $(seq 50); do

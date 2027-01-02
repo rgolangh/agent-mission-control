@@ -42,3 +42,23 @@ func TestFindClaude(t *testing.T) {
 		})
 	}
 }
+
+// Values as Claude Code 2.1.358 gives them to its hooks.
+func TestUnattended(t *testing.T) {
+	for _, tt := range []struct {
+		name, attended, entrypoint string
+		want                       bool
+	}{
+		{"claude -p", "0", "sdk-cli", true},
+		{"terminal", "1", "cli", false},
+		{"claude -p started inside the desktop app", "0", "claude-desktop", true},
+		{"older claude -p", "", "sdk-cli", true},
+		{"older terminal", "", "cli", false},
+		{"unknown", "", "", false},
+	} {
+		env := map[string]string{"CLAUDE_CODE_SESSION_ATTENDED": tt.attended, "CLAUDE_CODE_ENTRYPOINT": tt.entrypoint}
+		if got := unattended(func(k string) string { return env[k] }); got != tt.want {
+			t.Errorf("%s: unattended = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

@@ -23,6 +23,9 @@ const pushIdleAfter = 24 * time.Hour
 type sessionTracker interface {
 	// Alive reports, per session with a known agent process, whether it runs.
 	Alive() map[string]bool
+	// Exited ends a session whose process is gone and returns the event for
+	// it: Gone, or Ended for one whose verdict should stay.
+	Exited(key string, now time.Time) adapter.SourceEvent
 	Forget(key string)
 	ExpireIdle(now time.Time, idle time.Duration) []string
 }
@@ -41,6 +44,7 @@ type pushAgent struct {
 	process string // the agent's process name, for the log
 	tracker sessionTracker
 	hooks   http.HandlerFunc
+	turns   adapter.TurnReader
 }
 
 // pushAgents lists every push-based agent. Adding one is a line here.
@@ -53,7 +57,7 @@ func (s *server) pushAgents() []pushAgent {
 }
 
 func newPushAgent[P any](s *server, name, process string, a hookAdapter[P], maxBody int64) pushAgent {
-	return pushAgent{name: name, process: process, tracker: a, hooks: hookHandler(s, name, a, maxBody)}
+	return pushAgent{name: name, process: process, tracker: a, turns: a, hooks: hookHandler(s, name, a, maxBody)}
 }
 
 // hookHandler serves POST /hooks/<name>. It answers before applying, so a
@@ -91,8 +95,9 @@ func hookHandler[P any](s *server, name string, a hookAdapter[P], maxBody int64)
 	}
 }
 
-// sweep drops the workflows of push agents whose process exited (closing a
-// terminal sends no session end), expires their idle adapter state, and
+// sweep ends the workflows of push agents whose process exited (closing a
+// terminal sends no session end), including ones restored from disk that no
+// adapter knows, expires their idle adapter state, and
 // expires completed workflows of every adapter.
 func (s *server) sweep(agents []pushAgent, completedIdle time.Duration, now time.Time) {
 	for _, id := range s.store.PruneIdle("", now, completedIdle) {
@@ -103,15 +108,21 @@ func (s *server) sweep(agents []pushAgent, completedIdle time.Duration, now time
 		}
 		s.logf("%s expired completed workflow after %s idle", id, completedIdle)
 	}
+	for _, id := range s.store.DropExited() {
+		s.logf("%s gone — its process exited while this daemon was not watching", id)
+	}
 	for _, a := range agents {
 		for key, alive := range a.tracker.Alive() {
 			if alive {
 				continue
 			}
-			a.tracker.Forget(key)
-			ev := adapter.SourceEvent{Adapter: a.name, SourceID: key, Gone: true, Status: adapter.StatusDone, Timestamp: now}
+			id, rule := a.name+":"+key, ""
+			ev := a.tracker.Exited(key, now)
+			if ev.TurnEnded {
+				rule = s.judge(a.turns, &ev, id)
+			}
 			if s.store.Apply(ev) {
-				s.logf("%s:%s gone — %s process exited", a.name, key, a.process)
+				s.logf("%s — %s process exited", changeLine(s.store, id, ev, rule, false), a.process)
 			}
 		}
 		for _, key := range a.tracker.ExpireIdle(now, pushIdleAfter) {

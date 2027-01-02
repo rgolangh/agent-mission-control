@@ -100,3 +100,15 @@ func nameOf(k *unix.KinfoProc) string {
 	}
 	return string(comm)
 }
+
+// StartTime identifies when the process started (microseconds since the
+// epoch), or 0 if unknown. With the pid it tells a process from a later one
+// that was given the same number.
+func StartTime(pid int) uint64 {
+	k := kinfoProc(pid)
+	if k == nil {
+		return 0
+	}
+	t := k.Proc.P_starttime
+	return uint64(t.Sec)*1_000_000 + uint64(t.Usec)
+}

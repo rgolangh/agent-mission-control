@@ -56,6 +56,9 @@ func show(args []string) error {
 	if wf.Stale {
 		fmt.Printf("  stale    %s — last known state, may be out of date; input is refused\n", wf.StaleReason)
 	}
+	if wf.Ended {
+		fmt.Println("  exited   its process is over; this is its final verdict")
+	}
 	if !wf.Capabilities.CanReceiveInput {
 		fmt.Println("  input    this source cannot receive input")
 	}
