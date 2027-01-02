@@ -61,6 +61,7 @@ type Hook struct {
 
 	AgentPID int                `json:"mc_agent_pid"` // the claude process, found by the hook command
 	Terminal *terminal.Terminal `json:"mc_terminal"`  // the terminal tab it runs in, as the hook command found it
+	Headless bool               `json:"mc_headless"`  // claude -p: nobody can answer what it asks
 }
 
 type session struct {
@@ -71,6 +72,8 @@ type session struct {
 	titled       bool // has a real (ai-title) title; prompts no longer rename it
 	titleChecked bool // the transcript was searched for a title at least once
 	prompted     bool
+	headless     bool // claude -p
+	judged       bool // Stop ended the current turn, so its verdict is in
 }
 
 // Adapter keeps what it has learned about each session between hooks.
@@ -152,6 +155,14 @@ func (a *Adapter) Normalize(h Hook, now time.Time) (adapter.SourceEvent, bool) {
 	if h.AgentPID > 0 {
 		s.pid = h.AgentPID
 	}
+	s.headless = h.Headless
+	// A headless session cannot be answered: Claude Code refuses whatever
+	// would need the user and carries on. So its asks are activity, not
+	// "needs you". If being refused is what stopped it, its final message
+	// says so and the done/stuck rules read that.
+	if s.headless && blocksOnUser(h) {
+		return adapter.SourceEvent{}, false
+	}
 
 	ev := adapter.SourceEvent{
 		Adapter:   Name,
@@ -159,6 +170,7 @@ func (a *Adapter) Normalize(h Hook, now time.Time) (adapter.SourceEvent, bool) {
 		Location:  h.Cwd,
 		PID:       s.pid,
 		Terminal:  h.Terminal,
+		Headless:  s.headless,
 		Timestamp: now,
 	}
 	// Claude Code writes generated titles (ai-title) into the transcript and
@@ -186,7 +198,7 @@ func (a *Adapter) Normalize(h Hook, now time.Time) (adapter.SourceEvent, bool) {
 
 	case "UserPromptSubmit":
 		ev.Status, ev.Message = adapter.StatusRunning, "working"
-		s.lastText = "" // a new turn
+		s.lastText, s.judged = "", false // a new turn
 		if !s.titled && !s.prompted && h.Prompt != "" {
 			ev.Title = firstLine(h.Prompt, 60) // until Claude Code names the session
 		}
@@ -228,13 +240,16 @@ func (a *Adapter) Normalize(h Hook, now time.Time) (adapter.SourceEvent, bool) {
 		}
 
 	case "Stop":
-		s.lastText = h.LastAssistantMessage
+		s.lastText, s.judged = h.LastAssistantMessage, true
 		ev.Status, ev.Message, ev.TurnEnded = adapter.StatusDone, "went idle", true
 
 	case "PreCompact":
 		ev.Status, ev.Message = adapter.StatusRunning, "compacting context"
 
 	case "SessionEnd":
+		if s.headless {
+			return a.endedLocked(h.SessionID, s, ev), true
+		}
 		delete(a.sessions, h.SessionID)
 		ev.Status, ev.Message, ev.Gone = adapter.StatusDone, "session ended ("+h.Reason+")", true
 
@@ -242,6 +257,51 @@ func (a *Adapter) Normalize(h Hook, now time.Time) (adapter.SourceEvent, bool) {
 		return adapter.SourceEvent{}, false
 	}
 	return ev, true
+}
+
+// blocksOnUser: the hook reports something only a person could answer.
+func blocksOnUser(h Hook) bool {
+	switch h.Event {
+	case "PreToolUse":
+		return h.ToolName == "AskUserQuestion"
+	case "PermissionRequest":
+		return true
+	case "Notification":
+		return h.NotificationType != "idle_prompt"
+	}
+	return false
+}
+
+// endedLocked is the event for a headless session whose process is over. Its
+// verdict is the result someone is waiting for, so the workflow stays. After a
+// Stop the verdict is already in; otherwise the run was cut short, and the
+// transcript is judged (stuck if it can't be read).
+func (a *Adapter) endedLocked(id string, s *session, ev adapter.SourceEvent) adapter.SourceEvent {
+	ev.Ended, ev.Status, ev.Message = true, "", ""
+	if s.judged {
+		delete(a.sessions, id)
+		return ev
+	}
+	s.pid = 0 // it is over: stop watching the process, keep the transcript for LastTurn
+	s.judged = true
+	ev.Status, ev.Message, ev.TurnEnded = adapter.StatusStuck, "exited before finishing its turn", true
+	return ev
+}
+
+// Exited returns the event for a session whose claude process is gone without
+// a SessionEnd (a closed terminal, a kill). An interactive session's workflow
+// goes with it; a headless one's verdict stays.
+func (a *Adapter) Exited(id string, now time.Time) adapter.SourceEvent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ev := adapter.SourceEvent{Adapter: Name, SourceID: id, Timestamp: now}
+	if s, ok := a.sessions[id]; ok && s.headless {
+		ev.Headless = true
+		return a.endedLocked(id, s, ev)
+	}
+	delete(a.sessions, id)
+	ev.Status, ev.Gone = adapter.StatusDone, true
+	return ev
 }
 
 // Alive reports, for each session whose claude process is known, whether it

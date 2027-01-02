@@ -52,6 +52,8 @@ type Workflow struct {
 	Origin       string               `json:"origin,omitempty"`  // which server/instance reports this workflow
 	Stale        bool                 `json:"stale,omitempty"`   // the origin is unreachable: state may be out of date and input can't be delivered
 	StaleReason  string               `json:"stale_reason,omitempty"`
+	Headless     bool                 `json:"headless,omitempty"` // nobody sits at the source (claude -p): it can't be answered, only read
+	Ended        bool                 `json:"ended,omitempty"`    // the source's process is over and this is its final verdict
 	StartedAt    time.Time            `json:"started_at"`
 	UpdatedAt    time.Time            `json:"updated_at"`
 	LastActivity time.Time            `json:"last_activity"`
@@ -63,12 +65,16 @@ type Workflow struct {
 	hung        bool              // stuck was set by FlagHung, so new activity undoes it
 	srcPID      int               // the process events come from; PIDs may instead start at a client of it (AttachClients)
 	cacheWarned bool
+	srcStart    uint64 // srcPID's start time, so a restored PID is not confused with a later process that got the same number
+	restored    bool   // read from disk, and nothing heard from its source since
 }
 
-// Store is the in-memory workflow table. Safe for concurrent use.
+// Store is the workflow table. It lives in memory; Save and Restore carry it
+// across daemon restarts. Safe for concurrent use.
 type Store struct {
 	mu                sync.RWMutex
 	m                 map[string]*Workflow
+	saved             []byte                     // what Save last wrote
 	syncing           map[string]map[string]bool // origin -> workflow IDs seen since BeginSync
 	parents           map[string]string          // child source key -> parent source key (subagents)
 	cacheWarningAfter time.Duration
@@ -131,6 +137,9 @@ func (s *Store) rootLocked(id string) string {
 //     pending.
 //   - A done or failed source has no pending asks.
 //   - A Gone event (the source was deleted) drops the workflow.
+//   - An Ended event keeps it, with its last verdict (an event without a
+//     Status) or the one it carries. Any later state event means the source is
+//     back (a resumed session) and undoes it.
 //   - A source with a Parent (a subagent) is not a workflow of its own: see
 //     applyChild.
 func (s *Store) Apply(ev adapter.SourceEvent) bool {
@@ -183,7 +192,7 @@ func (s *Store) Apply(ev adapter.SourceEvent) bool {
 		w.cacheWarned = false
 	}
 	if ev.PID > 0 && ev.PID != w.srcPID {
-		w.srcPID = ev.PID
+		w.srcPID, w.srcStart = ev.PID, procs.StartTime(ev.PID)
 		w.PIDs = procs.Ancestors(ev.PID)
 		w.Terminal = nil // another process (a resumed session) may run in another tab
 	}
@@ -197,9 +206,15 @@ func (s *Store) Apply(ev adapter.SourceEvent) bool {
 	if ev.Resolves != "" {
 		w.dropAsk(ev.Resolves)
 	}
-	if ev.Status == "" {
-		return false
+	wasEnded := w.Ended
+	if ev.Ended {
+		w.Ended, w.Pending = true, nil
+		w.PIDs, w.Terminal, w.srcPID, w.srcStart = nil, nil, 0, 0 // no process, no window
 	}
+	if ev.Status == "" {
+		return w.Ended && !wasEnded
+	}
+	w.Ended, w.Headless = ev.Ended, ev.Headless
 	if ev.Status == adapter.StatusDone || ev.Status == adapter.StatusFailed {
 		w.Pending = nil
 	}
@@ -236,7 +251,7 @@ func (s *Store) admitWorkflowLocked(adapterName string) bool {
 
 		var oldest *Workflow
 		for _, w := range s.m {
-			if w.Status != adapter.StatusDone && w.Status != adapter.StatusFailed {
+			if !w.expires() {
 				continue
 			}
 			if count >= maxWorkflowsPerAdapter && w.Adapter != adapterName {
@@ -278,8 +293,16 @@ func (s *Store) deleteWorkflowLocked(id string) {
 	}
 }
 
-// PruneIdle removes old completed workflows for one adapter. An empty adapter
-// name selects all adapters. Waiting and active workflows are retained
+// expires reports whether nothing is left to happen in w, so it may be removed
+// once old: it completed, its process is over (whatever the verdict), or it
+// was restored from disk and its source never came back.
+func (w *Workflow) expires() bool {
+	completed := w.Status == adapter.StatusDone || w.Status == adapter.StatusFailed
+	return (completed && len(w.Pending) == 0) || w.Ended || w.restored
+}
+
+// PruneIdle removes old workflows that expire, for one adapter. An empty
+// adapter name selects all adapters. Waiting and active workflows are retained
 // regardless of age. Returns removed IDs.
 func (s *Store) PruneIdle(adapterName string, now time.Time, idle time.Duration) []string {
 	if idle <= 0 {
@@ -289,7 +312,7 @@ func (s *Store) PruneIdle(adapterName string, now time.Time, idle time.Duration)
 	defer s.mu.Unlock()
 	var removed []string
 	for id, w := range s.m {
-		if (adapterName != "" && w.Adapter != adapterName) || (w.Status != adapter.StatusDone && w.Status != adapter.StatusFailed) || len(w.Pending) > 0 {
+		if (adapterName != "" && w.Adapter != adapterName) || !w.expires() {
 			continue
 		}
 		at := workflowActivity(w)
@@ -453,7 +476,7 @@ func (s *Store) Bind(id string, r adapter.Responder, origin string) {
 	if !ok {
 		return
 	}
-	w.input, w.Origin = r, origin
+	w.input, w.Origin, w.restored = r, origin, false
 	w.Stale, w.StaleReason = false, "" // an event just arrived, so the origin is reachable
 	if seen := s.syncing[origin]; seen != nil {
 		seen[id] = true
@@ -535,7 +558,7 @@ func (s *Store) EndSync(origin string, now time.Time) {
 		if w.Origin != origin {
 			continue
 		}
-		w.Stale, w.StaleReason = false, ""
+		w.Stale, w.StaleReason, w.restored = false, "", false
 		if seen == nil || seen[id] {
 			continue
 		}

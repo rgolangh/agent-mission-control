@@ -150,3 +150,15 @@ func TestReadSecretTrimsAndRefusesSharedFile(t *testing.T) {
 		t.Error("read a token file other users can read")
 	}
 }
+
+func TestStateHonoursXDG(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/s")
+	if got := State(); got != "/s/agent-mission-control/state.json" {
+		t.Errorf("State() = %q", got)
+	}
+	t.Setenv("XDG_STATE_HOME", "relative") // invalid per the spec: ignored
+	t.Setenv("HOME", "/h")
+	if got, want := State(), stateHome("/h")+"/agent-mission-control/state.json"; got != want {
+		t.Errorf("State() = %q, want %q", got, want)
+	}
+}

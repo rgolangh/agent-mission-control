@@ -209,6 +209,13 @@ func (a *Adapter) Alive() map[string]bool {
 	return out
 }
 
+// Exited returns the event for a session whose process is gone without a
+// session_end: its workflow goes with it.
+func (a *Adapter) Exited(key string, now time.Time) adapter.SourceEvent {
+	a.Forget(key)
+	return adapter.SourceEvent{Adapter: a.name, SourceID: key, Status: adapter.StatusDone, Gone: true, Timestamp: now}
+}
+
 // Forget drops a session's state (after the daemon removed its workflow).
 func (a *Adapter) Forget(id string) {
 	a.mu.Lock()

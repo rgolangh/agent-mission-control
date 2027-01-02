@@ -26,6 +26,7 @@ import (
 const (
 	defaultListen        = "127.0.0.1:4200"
 	completedIdleDefault = 10 * time.Hour
+	saveEvery            = 5 * time.Second
 )
 
 // server is what every agent runner shares: the store and the log.
@@ -77,6 +78,7 @@ func serve(args []string) error {
 	cacheLifetime := fs.Duration("cache-lifetime", 30*time.Minute, "assumed cache lifetime for warning estimates")
 	cacheLead := fs.Duration("cache-warning-lead", 5*time.Minute, "warn this long before the assumed cache lifetime (0 disables)")
 	completedIdleAfter := fs.Duration("completed-idle-after", completedIdleDefault, "remove done/failed workflows after this long without activity (0 disables)")
+	stateFile := fs.String("state-file", paths.State(), "keep workflow state here across restarts (empty disables; a second daemon needs its own)")
 	_ = fs.Parse(args)
 	if *discover && *discoverEvery <= 0 {
 		return fmt.Errorf("discover interval must be positive")
@@ -110,6 +112,16 @@ func serve(args []string) error {
 		logf: func(format string, a ...any) {
 			fmt.Fprintf(os.Stderr, "%s [mc] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, a...))
 		},
+	}
+
+	// Before any adapter starts, so their events land on the restored entries.
+	if *stateFile != "" {
+		n, err := store.Restore(*stateFile, time.Now())
+		if err != nil {
+			s.logf("not restoring state: %v", err)
+		} else if n > 0 {
+			s.logf("restored %d workflow(s) from %s", n, *stateFile)
+		}
 	}
 
 	s.runCodex(*codexSocket, defaultCodexSocket, *discover, *discoverEvery)
@@ -148,7 +160,25 @@ func serve(args []string) error {
 		})
 	}
 
-	return listenAndServe(ctx, mux, *listen, s.logf)
+	// Saving starts only once the socket is ours: a second daemon that is
+	// about to refuse to start must not touch the first one's state.
+	save := func() {
+		if err := store.Save(*stateFile); err != nil {
+			s.logf("saving state: %v", err)
+		}
+	}
+	serving := false
+	err = listenAndServe(ctx, mux, *listen, s.logf, func() {
+		if *stateFile == "" {
+			return
+		}
+		serving = true
+		go s.every(saveEvery, func(time.Time) { save() })
+	})
+	if serving {
+		save()
+	}
+	return err
 }
 
 func cacheWarningAfter(lifetime, lead time.Duration) (time.Duration, error) {
@@ -168,7 +198,7 @@ func cacheWarningAfter(lifetime, lead time.Duration) (time.Duration, error) {
 //   - optionally TCP loopback for clients that can't use a socket (the QML
 //     widget), requiring a bearer token that is regenerated on every start
 //     and written to a 0600 file only this user can read.
-func listenAndServe(ctx context.Context, mux http.Handler, listen string, logf func(string, ...any)) error {
+func listenAndServe(ctx context.Context, mux http.Handler, listen string, logf func(string, ...any), onServing func()) error {
 	if err := paths.EnsureRuntimeDir(); err != nil {
 		return err
 	}
@@ -210,6 +240,7 @@ func listenAndServe(ctx context.Context, mux http.Handler, listen string, logf f
 		logf("API on http://%s (token in %s)", tl.Addr(), paths.Token())
 	}
 
+	onServing()
 	errc := make(chan error, len(servers))
 	for i := range servers {
 		go func(srv *http.Server, l net.Listener) { errc <- srv.Serve(l) }(servers[i], listeners[i])
@@ -286,8 +317,13 @@ func writeToken() (string, error) {
 // holds it cleaned of control characters.
 func changeLine(store *daemon.Store, id string, ev adapter.SourceEvent, rule string, withText bool) string {
 	what := string(ev.Status)
-	if ev.Gone {
+	switch {
+	case ev.Gone:
 		what = "gone"
+	case ev.Ended && ev.Status == "":
+		what = "ended, verdict stands"
+	case ev.Ended:
+		what += " (ended)"
 	}
 	line := id + " " + what + rule
 	if !withText {

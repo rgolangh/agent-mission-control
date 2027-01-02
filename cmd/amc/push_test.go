@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rgolangh/agent-mission-control/internal/adapter"
+	"github.com/rgolangh/agent-mission-control/internal/claudecode"
 	"github.com/rgolangh/agent-mission-control/internal/daemon"
 	"github.com/rgolangh/agent-mission-control/internal/omp"
 )
@@ -141,5 +142,32 @@ func TestPushAgentRoutes(t *testing.T) {
 	}
 	if got := strings.Join(names, ","); got != "claude-code,omp,pi" {
 		t.Errorf("push agents = %s; their names are the /hooks/<name> routes the plugins POST to", got)
+	}
+}
+
+// Issue 35: the verdict of a claude -p worker outlives its process.
+func TestHeadlessVerdictSurvivesExit(t *testing.T) {
+	s := testServer()
+	a := pushAgentNamed(t, s, claudecode.Name)
+	srv := httptest.NewServer(daemon.Guard(a.hooks))
+	defer srv.Close()
+	base := `{"session_id":"w1","cwd":"/w","mc_headless":true,"mc_agent_pid":2000000000,`
+	for _, js := range []string{
+		`"hook_event_name":"UserPromptSubmit","prompt":"run the tests"}`,
+		`"hook_event_name":"PermissionRequest","tool_name":"Bash"}`,
+	} {
+		postOMP(t, srv.URL, base+js)
+	}
+	if w, _ := s.store.Get("claude-code:w1"); w.Status != adapter.StatusRunning {
+		t.Fatalf("issue 36: an unanswerable request showed as %q", w.Status)
+	}
+	s.sweep([]pushAgent{a}, time.Hour, time.Now())
+	w, ok := s.store.Get("claude-code:w1")
+	if !ok || w.Status != adapter.StatusStuck || !w.Ended || !w.Headless {
+		t.Fatalf("killed worker = %+v ok=%v", w, ok)
+	}
+	s.sweep([]pushAgent{a}, time.Hour, time.Now().Add(2*time.Hour))
+	if _, ok := s.store.Get("claude-code:w1"); ok {
+		t.Error("an ended workflow must expire, even a stuck one")
 	}
 }

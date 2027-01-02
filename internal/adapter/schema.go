@@ -57,6 +57,8 @@ type SourceEvent struct {
 	Ask          *Ask               `json:"ask,omitempty"`      // set when the source became blocked on something the user can answer
 	Resolves     string             `json:"resolves,omitempty"` // id of an Ask that was answered or rejected
 	Gone         bool               `json:"gone,omitempty"`     // the source no longer exists (e.g. deleted); the daemon drops its workflow
+	Headless     bool               `json:"headless,omitempty"` // nobody sits at this source: it runs to an end on its own (claude -p), and its verdict at exit is the result
+	Ended        bool               `json:"ended,omitempty"`    // the source's process is over, but unlike Gone its last verdict stands and the workflow is kept
 	TurnEnded    bool               `json:"turn_ended,omitempty"`
 	Rule         string             `json:"rule,omitempty"` // which done/stuck rule set Status (daemon.Judge), for explaining verdicts // the agent stopped and handed control back; the daemon judges done/stuck/needs_input from a TurnEnd
 	Raw          any                `json:"raw,omitempty"`  // original payload, kept for debugging / forward-compat

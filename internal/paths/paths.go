@@ -30,6 +30,22 @@ func Socket() string { return filepath.Join(RuntimeDir(), "api.sock") }
 // clients that can't speak to a Unix socket, like the QML widget).
 func Token() string { return filepath.Join(RuntimeDir(), "token") }
 
+// State is where the daemon keeps workflow state across restarts:
+// $XDG_STATE_HOME (~/.local/state, or ~/Library/Application Support on macOS)
+// /agent-mission-control/state.json. Unlike the runtime dir it outlives a
+// logout. "" (nothing is kept) if there is no home directory.
+func State() string {
+	d := os.Getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(d) { // unset, or invalid per the XDG spec
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		d = stateHome(home)
+	}
+	return filepath.Join(d, "agent-mission-control", "state.json")
+}
+
 // BridgeToken is where the OpenCode bridge plugin running in process pid
 // writes the token its port requires.
 func BridgeToken(pid int) string {
