@@ -128,9 +128,12 @@ func (a *Adapter) get(id string) *session {
 	return s
 }
 
-// Normalize maps one hook payload to a SourceEvent. ok is false for hooks
-// that carry no workflow state.
-func (a *Adapter) Normalize(h Hook) (adapter.SourceEvent, bool) {
+// SessionKey is the payload's session: workflows are "claude-code:<key>".
+func (a *Adapter) SessionKey(h Hook) string { return h.SessionID }
+
+// Normalize maps one hook payload, received at now, to a SourceEvent. ok is
+// false for hooks that carry no workflow state.
+func (a *Adapter) Normalize(h Hook, now time.Time) (adapter.SourceEvent, bool) {
 	if h.SessionID == "" {
 		return adapter.SourceEvent{}, false
 	}
@@ -140,7 +143,7 @@ func (a *Adapter) Normalize(h Hook) (adapter.SourceEvent, bool) {
 		return adapter.SourceEvent{}, false
 	}
 	s := a.get(h.SessionID)
-	s.lastSeen = time.Now()
+	s.lastSeen = now
 	if h.TranscriptPath != "" {
 		if p, ok := a.transcriptPath(h.TranscriptPath); ok {
 			s.transcript = p
@@ -156,7 +159,7 @@ func (a *Adapter) Normalize(h Hook) (adapter.SourceEvent, bool) {
 		Location:  h.Cwd,
 		PID:       s.pid,
 		Terminal:  h.Terminal,
-		Timestamp: time.Now(),
+		Timestamp: now,
 	}
 	// Claude Code writes generated titles (ai-title) into the transcript and
 	// refines them; reread at the few points where one may have appeared,

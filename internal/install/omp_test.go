@@ -98,3 +98,30 @@ func TestUninstallOmpComponent(t *testing.T) {
 		t.Error("staged files must be removed")
 	}
 }
+
+// pi gets the same extension, staged in a dir named "pi" (how the extension
+// tells the agents apart) and registered with `pi install`; uninstall runs
+// `pi remove` on it.
+func TestInstallAndUninstallPiComponent(t *testing.T) {
+	e, ran, out := testEnv(t, "pi")
+	if err := Install(e, "v1", Options{Only: map[string]bool{"pi": true}}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	stage := filepath.Join(e.Home, ".local", "share", "agent-mission-control", "pi")
+	if got := read(t, filepath.Join(stage, "amc.mjs")); !strings.Contains(got, "amc extension") {
+		t.Errorf("amc.mjs not staged for pi: %q", got)
+	}
+	if joined := strings.Join(*ran, "\n"); !strings.Contains(joined, "pi install "+stage) || strings.Contains(joined, "omp ") {
+		t.Errorf("install must run only `pi install %s`, ran: %v", stage, *ran)
+	}
+	*ran = nil
+	if err := Uninstall(e, Options{}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if joined := strings.Join(*ran, "\n"); !strings.Contains(joined, "pi remove "+stage) {
+		t.Errorf("uninstall must run `pi remove %s`, ran: %v", stage, *ran)
+	}
+	if _, err := os.Stat(stage); err == nil {
+		t.Error("uninstall must remove the staged extension")
+	}
+}

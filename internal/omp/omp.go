@@ -1,4 +1,6 @@
-// Package omp is the omp (oh-my-pi) adapter. Like Claude Code, omp has no
+// Package omp is the adapter for pi and its fork omp (oh-my-pi), which kept
+// pi's extension API: one extension and one adapter serve both, told apart
+// by name (New). Like Claude Code, omp has no
 // API to subscribe to, so it is push-based: the extension installed by
 // `amc install --only omp` (integrations/omp/amc.mjs) runs inside every omp
 // session and posts lifecycle events to the daemon's /hooks/omp endpoint;
@@ -25,8 +27,12 @@ import (
 	"github.com/rgolangh/agent-mission-control/internal/terminal"
 )
 
-// Name is the adapter name: workflows are "omp:<pid>:<cwd>".
-const Name = "omp"
+// Adapter names: workflows are "<name>:<pid>:<cwd>", and the extension
+// posts to /hooks/<name>.
+const (
+	Name   = "omp"
+	PiName = "pi"
+)
 
 // maxSessions bounds adapter-only state even if events arrive for sessions
 // that never produce session_end. The daemon separately bounds workflows.
@@ -64,12 +70,14 @@ type session struct {
 
 // Adapter keeps what it has learned about each session between events.
 type Adapter struct {
+	name     string
 	mu       sync.Mutex
 	sessions map[string]*session
 }
 
-func New() *Adapter {
-	return &Adapter{sessions: map[string]*session{}}
+// New returns an adapter reporting as name (Name or PiName).
+func New(name string) *Adapter {
+	return &Adapter{name: name, sessions: map[string]*session{}}
 }
 
 var _ adapter.TurnReader = (*Adapter)(nil)
@@ -82,6 +90,9 @@ func (a *Adapter) get(key string) *session {
 	}
 	return s
 }
+
+// SessionKey is the payload's session: workflows are "<name>:<key>".
+func (a *Adapter) SessionKey(p Payload) string { return p.SessionKey }
 
 // Normalize maps one extension event to a SourceEvent. ok is false for
 // payloads that carry no workflow state.
@@ -101,7 +112,7 @@ func (a *Adapter) Normalize(p Payload, now time.Time) (adapter.SourceEvent, bool
 	}
 
 	ev := adapter.SourceEvent{
-		Adapter:   Name,
+		Adapter:   a.name,
 		SourceID:  p.SessionKey,
 		Location:  p.Cwd,
 		PID:       s.pid,

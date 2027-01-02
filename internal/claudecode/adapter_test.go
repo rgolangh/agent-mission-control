@@ -60,7 +60,7 @@ func TestNormalizeLifecycle(t *testing.T) {
 		{`{"session_id":"s1","transcript_path":"` + tp + `","cwd":"/w","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"There are 2 entries."}`, true, adapter.StatusDone},
 	}
 	for i, st := range steps {
-		ev, ok := a.Normalize(hook(t, st.js))
+		ev, ok := a.Normalize(hook(t, st.js), time.Now())
 		if ok != st.ok || ev.Status != st.status {
 			t.Fatalf("step %d: ok=%v status=%q, want %v %q", i, ok, ev.Status, st.ok, st.status)
 		}
@@ -78,7 +78,7 @@ func TestNormalizeLifecycle(t *testing.T) {
 	if err != nil || !turn.Replied || turn.Finish != "stop" || turn.Text != "There are 2 entries." {
 		t.Errorf("LastTurn = %+v, %v", turn, err)
 	}
-	ev, _ := a.Normalize(hook(t, `{"session_id":"s1","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`))
+	ev, _ := a.Normalize(hook(t, `{"session_id":"s1","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`), time.Now())
 	if !ev.Gone {
 		t.Error("SessionEnd must drop the workflow")
 	}
@@ -91,7 +91,7 @@ func TestExpireIdleSessions(t *testing.T) {
 		{SessionID: "recent", Event: "Stop"},
 		{SessionID: "live", Event: "Stop", AgentPID: os.Getpid()},
 	} {
-		if _, ok := a.Normalize(h); !ok {
+		if _, ok := a.Normalize(h, time.Now()); !ok {
 			t.Fatalf("session %s was not normalized", h.SessionID)
 		}
 	}
@@ -114,11 +114,11 @@ func TestExpireIdleSessions(t *testing.T) {
 func TestNormalizeBoundsSessionState(t *testing.T) {
 	a := New()
 	for i := 0; i < maxSessions; i++ {
-		if _, ok := a.Normalize(Hook{SessionID: fmt.Sprintf("s-%d", i), Event: "Stop"}); !ok {
+		if _, ok := a.Normalize(Hook{SessionID: fmt.Sprintf("s-%d", i), Event: "Stop"}, time.Now()); !ok {
 			t.Fatalf("session %d was rejected before the limit", i)
 		}
 	}
-	if _, ok := a.Normalize(Hook{SessionID: "over-limit", Event: "Stop"}); ok {
+	if _, ok := a.Normalize(Hook{SessionID: "over-limit", Event: "Stop"}, time.Now()); ok {
 		t.Error("session was accepted after the hard limit")
 	}
 	if len(a.sessions) != maxSessions {
@@ -131,14 +131,14 @@ func TestStopTextWinsOverUnflushedTranscript(t *testing.T) {
 	tp := writeTranscript(t, prompt, toolUse, toolOK) // final answer not written yet
 	a := New()
 	a.ProjectsDirs = []string{filepath.Dir(tp)}
-	a.Normalize(hook(t, `{"session_id":"s4","transcript_path":"`+tp+`","hook_event_name":"UserPromptSubmit","prompt":"x"}`))
-	a.Normalize(hook(t, `{"session_id":"s4","transcript_path":"`+tp+`","hook_event_name":"Stop","last_assistant_message":"Go or Rust?"}`))
+	a.Normalize(hook(t, `{"session_id":"s4","transcript_path":"`+tp+`","hook_event_name":"UserPromptSubmit","prompt":"x"}`), time.Now())
+	a.Normalize(hook(t, `{"session_id":"s4","transcript_path":"`+tp+`","hook_event_name":"Stop","last_assistant_message":"Go or Rust?"}`), time.Now())
 	turn, err := a.LastTurn(context.Background(), "s4")
 	if err != nil || !turn.Replied || turn.Text != "Go or Rust?" || turn.Finish != "stop" {
 		t.Fatalf("turn = %+v, %v", turn, err)
 	}
 	// The next prompt starts a new turn: the old Stop text must not leak into it.
-	a.Normalize(hook(t, `{"session_id":"s4","transcript_path":"`+tp+`","hook_event_name":"UserPromptSubmit","prompt":"y"}`))
+	a.Normalize(hook(t, `{"session_id":"s4","transcript_path":"`+tp+`","hook_event_name":"UserPromptSubmit","prompt":"y"}`), time.Now())
 	if turn, _ = a.LastTurn(context.Background(), "s4"); turn.Text == "Go or Rust?" {
 		t.Errorf("stale Stop text reused: %+v", turn)
 	}
@@ -146,11 +146,11 @@ func TestStopTextWinsOverUnflushedTranscript(t *testing.T) {
 
 func TestPromptTitlesUntilAITitle(t *testing.T) {
 	a := New()
-	ev, _ := a.Normalize(hook(t, `{"session_id":"s2","hook_event_name":"UserPromptSubmit","prompt":"Fix the flaky login test in auth/ and make sure CI is green before you stop"}`))
+	ev, _ := a.Normalize(hook(t, `{"session_id":"s2","hook_event_name":"UserPromptSubmit","prompt":"Fix the flaky login test in auth/ and make sure CI is green before you stop"}`), time.Now())
 	if ev.Title != "Fix the flaky login test in auth/ and make sure CI is green…" {
 		t.Errorf("title from prompt = %q", ev.Title)
 	}
-	ev, _ = a.Normalize(hook(t, `{"session_id":"s2","hook_event_name":"UserPromptSubmit","prompt":"second prompt"}`))
+	ev, _ = a.Normalize(hook(t, `{"session_id":"s2","hook_event_name":"UserPromptSubmit","prompt":"second prompt"}`), time.Now())
 	if ev.Title != "" {
 		t.Errorf("a later prompt must not rename the session, got %q", ev.Title)
 	}
@@ -159,29 +159,29 @@ func TestPromptTitlesUntilAITitle(t *testing.T) {
 func TestAskUserQuestionAndPermissions(t *testing.T) {
 	a := New()
 	ev, _ := a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_use_id":"toolu_q",
-		"tool_input":{"questions":[{"question":"Which DB?","header":"Storage","multiSelect":false,"options":[{"label":"Postgres","description":"x"},{"label":"SQLite","description":"y"}]}]}}`))
+		"tool_input":{"questions":[{"question":"Which DB?","header":"Storage","multiSelect":false,"options":[{"label":"Postgres","description":"x"},{"label":"SQLite","description":"y"}]}]}}`), time.Now())
 	if ev.Status != adapter.StatusNeedsInput || ev.Ask == nil || ev.Ask.ID != "toolu_q" || ev.Message != "asked: Which DB?" ||
 		len(ev.Ask.Questions) != 1 || strings.Join(ev.Ask.Questions[0].Options, ",") != "Postgres,SQLite" || !ev.Ask.Questions[0].FreeText {
 		t.Fatalf("question = %+v / %+v", ev, ev.Ask)
 	}
-	ev, _ = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"toolu_q"}`))
+	ev, _ = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"toolu_q"}`), time.Now())
 	if ev.Resolves != "toolu_q" || ev.Status != adapter.StatusRunning {
 		t.Errorf("answered = %+v", ev)
 	}
 
-	ev, _ = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -rf build"}}`))
+	ev, _ = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -rf build"}}`), time.Now())
 	if ev.Status != adapter.StatusNeedsInput || ev.Message != "waiting on approval: Bash: rm -rf build" {
 		t.Errorf("permission request = %+v", ev)
 	}
-	ev, ok := a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}`))
+	ev, ok := a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}`), time.Now())
 	if !ok || ev.Status != adapter.StatusNeedsInput {
 		t.Errorf("permission notification = %+v", ev)
 	}
-	ev, ok = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"Notification","notification_type":"idle_prompt","message":"Claude is waiting for your input"}`))
+	ev, ok = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"Notification","notification_type":"idle_prompt","message":"Claude is waiting for your input"}`), time.Now())
 	if !ok || !ev.TurnEnded {
 		t.Errorf("idle notification should end the turn (covers interrupts, which fire no Stop): %+v", ev)
 	}
-	if _, ok = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"Notification","notification_type":"auth_success","message":"ok"}`)); ok {
+	if _, ok = a.Normalize(hook(t, `{"session_id":"s3","hook_event_name":"Notification","notification_type":"auth_success","message":"ok"}`), time.Now()); ok {
 		t.Error("unrelated notifications carry no state")
 	}
 }
@@ -268,7 +268,7 @@ func TestTranscriptPathMustBeInsideProjectsDir(t *testing.T) {
 			t.Errorf("%s: accepted=%v, want %v", c.path, ok, c.ok)
 		}
 	}
-	a.Normalize(hook(t, `{"session_id":"x","hook_event_name":"Stop","transcript_path":"`+outside+`"}`))
+	a.Normalize(hook(t, `{"session_id":"x","hook_event_name":"Stop","transcript_path":"`+outside+`"}`), time.Now())
 	if _, err := a.LastTurn(context.Background(), "x"); err == nil {
 		t.Error("a rejected transcript_path must not be read")
 	}
@@ -321,7 +321,7 @@ func TestTerminalFromHookReachesTheEvent(t *testing.T) {
 	in := map[string]any{"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "hi",
 		"mc_terminal": map[string]any{"kind": "kitty", "address": "unix:@k", "target": "7"}}
 	b, _ := json.Marshal(Minimize(in))
-	ev, ok := New().Normalize(hook(t, string(b)))
+	ev, ok := New().Normalize(hook(t, string(b)), time.Now())
 	if !ok || ev.Terminal == nil || ev.Terminal.Kind != "kitty" || ev.Terminal.Address != "unix:@k" || ev.Terminal.Target != "7" {
 		t.Fatalf("terminal = %+v", ev.Terminal)
 	}

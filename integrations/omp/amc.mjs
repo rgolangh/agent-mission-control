@@ -1,8 +1,9 @@
-// agent-mission-control omp extension.
+// agent-mission-control extension for pi and omp (oh-my-pi, a pi fork that
+// kept its extension API).
 //
-// Runs inside every omp session and pushes lifecycle events to the amc
-// daemon's POST /hooks/omp endpoint, so `amc list` and the desktop UIs see
-// omp sessions like any other agent. Fire-and-forget: a down daemon must
+// Runs inside every session and pushes lifecycle events to the amc daemon's
+// POST /hooks/<agent> endpoint, so `amc list` and the desktop UIs see these
+// sessions like any other agent. Fire-and-forget: a down daemon must
 // never disturb the session, so every failure is swallowed.
 //
 // Verified against omp 19.8.11. omp events carry no session id, so each
@@ -10,8 +11,21 @@
 // workflow.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 let pi;
+let cwd = process.cwd(); // refreshed from each event's ctx (pi has no pi.cwd)
+
+// amc stages this file in a directory named after the agent that loads it
+// (`amc install`: .../agent-mission-control/{omp,pi}), so the same file
+// reports omp and pi sessions as separate adapters.
+const agent = (() => {
+	try {
+		return basename(dirname(fileURLToPath(import.meta.url))) === "pi" ? "pi" : "omp";
+	} catch {
+		return "omp";
+	}
+})();
 const addr = () => process.env.AMC_ADDR || "127.0.0.1:4200";
 
 // The daemon's TCP listener requires a Bearer token (loopback is reachable
@@ -59,15 +73,15 @@ const terminal = () => {
 const post = (event, fields = {}) => {
 	try {
 		const body = JSON.stringify({
-			session_key: `${process.pid}:${pi.cwd}`,
+			session_key: `${process.pid}:${cwd}`,
 			pid: process.pid,
-			cwd: pi.cwd,
+			cwd,
 			event,
 			...terminal(),
 			...fields,
 		});
 		const auth = token();
-		fetch(`http://${addr()}/hooks/omp`, {
+		fetch(`http://${addr()}/hooks/${agent}`, {
 			method: "POST",
 			headers: {
 				"content-type": "application/json",
@@ -88,8 +102,9 @@ const firstLine = (s, n) => {
 
 export default function (p) {
 	pi = p;
-	const safe = (fn) => async (e) => {
+	const safe = (fn) => async (e, ctx) => {
 		try {
+			cwd = ctx?.cwd || pi.cwd || cwd;
 			await fn(e);
 		} catch {
 			// never disturb the session
@@ -135,8 +150,12 @@ export default function (p) {
 			});
 		}),
 	);
-	pi.on(
-		"session_end",
-		safe(() => post("session_end")),
-	);
+	// omp ends a session with session_end, pi with session_shutdown (also
+	// on /new, /resume and /reload; the next event starts a new workflow).
+	for (const name of ["session_end", "session_shutdown"]) {
+		pi.on(
+			name,
+			safe(() => post("session_end")),
+		);
+	}
 }

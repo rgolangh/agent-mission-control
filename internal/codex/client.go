@@ -14,7 +14,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/rgolangh/agent-mission-control/internal/adapter"
-	"github.com/rgolangh/agent-mission-control/internal/daemon"
 )
 
 type message struct {
@@ -33,9 +32,20 @@ type pendingAsk struct {
 	turn      string
 	reject    string
 }
+
+// Sink receives what the client observes: the daemon's store implements it.
+type Sink interface {
+	Apply(ev adapter.SourceEvent) bool
+	Bind(id string, r adapter.Responder, origin string)
+	Touch(id string, at time.Time) bool
+	MarkStale(origin, reason string)
+	BeginSync(origin string)
+	EndSync(origin string, at time.Time)
+}
+
 type Client struct {
 	Socket      string
-	Store       *daemon.Store
+	Store       Sink
 	Log         func(string, ...any)
 	mu          sync.Mutex
 	conn        *websocket.Conn
@@ -49,7 +59,7 @@ type Client struct {
 	next        atomic.Int64
 }
 
-func New(socket string, store *daemon.Store, log func(string, ...any)) *Client {
+func New(socket string, store Sink, log func(string, ...any)) *Client {
 	return &Client{Socket: socket, Store: store, Log: log, calls: map[string]chan message{}, asks: map[string]pendingAsk{}, turns: map[string]string{}, threads: map[string]bool{}, finished: map[string]bool{}, subagents: map[string]bool{}, fileChanges: map[string]string{}}
 }
 func (c *Client) origin() string { return "codex:" + c.Socket }

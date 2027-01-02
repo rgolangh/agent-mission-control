@@ -14,7 +14,33 @@ import (
 // Plan lists every component, detected or not.
 func Plan(e Env) ([]Component, error) {
 	var comps []Component
+	for _, build := range []func(Env) (Component, error){
+		daemonComponent,
+		openCodeComponent,
+		claudeCodeComponent,
+		ompComponent,
+		piComponent,
+		omarchyComponent,
+		gnomeComponent,
+	} {
+		c, err := build(e)
+		if err != nil {
+			return nil, err
+		}
+		comps = append(comps, c)
+	}
+	mb, found, err := menubarComponent(e)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		comps = append(comps, mb)
+	}
+	return comps, nil
+}
 
+// daemonComponent is the binary and its user service.
+func daemonComponent(e Env) (Component, error) {
 	packaged := e.Packaged()
 	core := Component{Name: "daemon", Detected: true, Why: "always"}
 	if packaged {
@@ -26,7 +52,7 @@ func Plan(e Env) ([]Component, error) {
 		if e.Exe != "" && !samePath(e.Exe, e.BinPath()) {
 			data, err := os.ReadFile(e.Exe)
 			if err != nil {
-				return nil, err
+				return Component{}, err
 			}
 			core.Files = append(core.Files, File{e.BinPath(), data, 0o755})
 		}
@@ -38,8 +64,11 @@ func Plan(e Env) ([]Component, error) {
 	if !packaged && e.servicePath() == "" {
 		core.Notes = []string{"no service manager on this platform: run `amc serve -discover` yourself."}
 	}
-	comps = append(comps, core)
+	return core, nil
+}
 
+// openCodeComponent is the bridge plugin a plain `opencode` (v1) needs to be discovered.
+func openCodeComponent(e Env) (Component, error) {
 	oc := Component{Name: "opencode"}
 	oc.Detected, oc.Why = detect(e, "opencode", filepath.Join(e.Home, ".config", "opencode"))
 	if opencodeV2(e) {
@@ -50,52 +79,77 @@ func Plan(e Env) ([]Component, error) {
 		oc.Why += "; v2: the daemon attaches to the shared service, no plugin"
 		oc.Supersede = []string{bridgePath(e)}
 		oc.Notes = []string{"OpenCode v2 detected: the daemon attaches to its shared service directly; no plugin needed."}
-		comps = append(comps, oc)
-	} else {
-		if f, err := assetFiles(e.Assets, "integrations/opencode", filepath.Join(e.Home, ".config", "opencode", "plugins"), "agent-mission-control-bridge.js"); err == nil {
-			oc.Files = f
-		} else {
-			return nil, err
-		}
-		linkPackaged(e, &oc, bridgePath(e), "opencode/agent-mission-control-bridge.js")
-		oc.Notes = []string{"New `opencode` sessions are discovered automatically; restart open ones."}
-		comps = append(comps, oc)
+		return oc, nil
 	}
+	if f, err := assetFiles(e.Assets, "integrations/opencode", filepath.Join(e.Home, ".config", "opencode", "plugins"), "agent-mission-control-bridge.js"); err == nil {
+		oc.Files = f
+	} else {
+		return Component{}, err
+	}
+	linkPackaged(e, &oc, bridgePath(e), "opencode/agent-mission-control-bridge.js")
+	oc.Notes = []string{"New `opencode` sessions are discovered automatically; restart open ones."}
+	return oc, nil
+}
 
+// claudeCodeComponent is the hooks-only Claude Code plugin.
+func claudeCodeComponent(e Env) (Component, error) {
 	cc := Component{Name: "claude-code"}
 	cc.Detected, cc.Why = detect(e, "claude", filepath.Join(e.Home, ".claude"))
 	if f, err := assetFiles(e.Assets, "integrations/claude-code", filepath.Join(e.Home, ".claude", "skills", "agent-mission-control")); err == nil {
 		cc.Files = f
 	} else {
-		return nil, err
+		return Component{}, err
 	}
 	linkPackaged(e, &cc, filepath.Join(e.Home, ".claude", "skills", "agent-mission-control"), "claude-code")
 	cc.Notes = []string{"Loads in new Claude Code sessions as agent-mission-control@skills-dir (run /reload-plugins in open ones)."}
-	comps = append(comps, cc)
+	return cc, nil
+}
 
-	pi := Component{Name: "omp"}
-	pi.Detected, pi.Why = detect(e, "omp", "")
-	if pi.Detected {
-		// `omp plugin link` symlinks the staging dir into the active
-		// profile's plugin directory, so every new omp session loads the
-		// extension. omp owns the link; amc owns the staged files.
-		ompStage := filepath.Join(e.Home, ".local", "share", "agent-mission-control", "omp")
-		f, err := assetFiles(e.Assets, "integrations/omp", ompStage)
-		if err != nil {
-			return nil, err
-		}
-		pi.Files = f
-		pi.Post = [][]string{{"omp", "plugin", "link", ompStage}}
-		pi.Notes = []string{"Loads in new omp sessions (per profile: rerun for other --profile setups)."}
+// ompComponent is the omp extension, linked with `omp plugin link`.
+func ompComponent(e Env) (Component, error) {
+	return piExtension(e, "omp", []string{"omp", "plugin", "link"},
+		"Loads in new omp sessions (per profile: rerun for other --profile setups).")
+}
+
+// piComponent is the same extension for pi, added with `pi install`.
+func piComponent(e Env) (Component, error) {
+	return piExtension(e, "pi", []string{"pi", "install"},
+		"Loads in new pi sessions (run /reload in open ones).")
+}
+
+// piExtension stages integrations/omp for the agent name (pi, or its fork
+// omp) and registers it with add + the staging dir. The agent owns that
+// registration; amc owns the staged files.
+func piExtension(e Env, name string, add []string, note string) (Component, error) {
+	c := Component{Name: name}
+	c.Detected, c.Why = detect(e, name, "")
+	if !c.Detected {
+		return c, nil
 	}
-	comps = append(comps, pi)
+	f, err := assetFiles(e.Assets, "integrations/omp", extensionStage(e, name))
+	if err != nil {
+		return Component{}, err
+	}
+	c.Files = f
+	c.Post = [][]string{append(add, extensionStage(e, name))}
+	c.Notes = []string{note}
+	return c, nil
+}
 
+// extensionStage is where amc stages the extension for name. The
+// directory's name is how the extension tells pi from omp.
+func extensionStage(e Env, name string) string {
+	return filepath.Join(e.Home, ".local", "share", "agent-mission-control", name)
+}
+
+// omarchyComponent is the Omarchy bar widget.
+func omarchyComponent(e Env) (Component, error) {
 	om := Component{Name: "omarchy"}
 	om.Detected, om.Why = detect(e, "omarchy-shell", "")
 	if f, err := assetFiles(e.Assets, "ui/omarchy", e.omarchyDir()); err == nil {
 		om.Files = f
 	} else {
-		return nil, err
+		return Component{}, err
 	}
 	linkPackaged(e, &om, e.omarchyDir(), "omarchy")
 	om.Post = [][]string{{"omarchy-shell", "-q", "shell", "rescanPlugins"}}
@@ -103,15 +157,18 @@ func Plan(e Env) ([]Component, error) {
 	if e.OmarchyGitManaged() {
 		om.Skip = "installed with `omarchy plugin add` (git clone in " + tilde(e, e.omarchyDir()) + "); update it with `omarchy plugin update`"
 	}
-	comps = append(comps, om)
+	return om, nil
+}
 
+// gnomeComponent is the GNOME Shell extension.
+func gnomeComponent(e Env) (Component, error) {
 	gn := Component{Name: "gnome"}
 	gn.Detected, gn.Why = detect(e, "gnome-shell", "")
 	f, err := assetFiles(e.Assets, "ui/gnome", filepath.Join(e.Home, ".local", "share", "gnome-shell", "extensions", GNOMEUUID))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return Component{}, err
 	}
-	if packaged && exists(e.sys(SystemGNOME)) {
+	if e.Packaged() && exists(e.sys(SystemGNOME)) {
 		// A user extension of the same UUID would shadow the packaged one.
 		gn.Why += "; extension packaged in " + SystemGNOME
 		for _, x := range f {
@@ -122,17 +179,7 @@ func Plan(e Env) ([]Component, error) {
 	}
 	gn.Enable = [][]string{{"gnome-extensions", "enable", GNOMEUUID}}
 	gn.Notes = []string{"On Wayland, GNOME Shell loads new extensions after you log out and back in."}
-	comps = append(comps, gn)
-
-	mb, found, err := menubarComponent(e)
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		comps = append(comps, mb)
-	}
-
-	return comps, nil
+	return gn, nil
 }
 
 // linkPackaged makes c a symlink to the package's copy of it, if the
